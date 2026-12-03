@@ -14,8 +14,10 @@ import Settings from '../components/Settings';
 import RetiredPlayers from '../components/RetiredPlayers';
 
 const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
+const SESSION_STORAGE_KEY = 'logistars_auth_session';
 
 export default function Home() {
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userRole, setUserRole] = useState(''); 
   const [userName, setUserName] = useState('');
@@ -85,6 +87,50 @@ export default function Home() {
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [includeRetiredStats, setIncludeRetiredStats] = useState(false);
+
+  // ★ ページ再読み込み（F5 / 更新ボタン）時にログイン状態と表示中メニューを復元する
+  useEffect(() => {
+      try {
+          const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
+          if (savedSession) {
+              const parsed = JSON.parse(savedSession);
+              if (parsed && parsed.isLoggedIn) {
+                  setIsLoggedIn(true);
+                  setUserRole(parsed.userRole || '');
+                  setUserName(parsed.userName || '');
+                  setCurrentUserId(parsed.currentUserId ?? null);
+                  setLinkedPlayerId(parsed.linkedPlayerId ?? null);
+                  if (parsed.activeMenu) {
+                      setActiveMenu(parsed.activeMenu);
+                  }
+                  if (parsed.mustChangePassword) {
+                      setMustChangePassword(true);
+                      setIsPasswordModalOpen(true);
+                  }
+              }
+          }
+      } catch (e) {
+          console.error('セッションの復元に失敗しました:', e);
+      } finally {
+          setIsAuthChecking(false);
+      }
+  }, []);
+
+  // ★ 現在開いているメニューが変わったらセッション情報も更新（更新後も同じタブを維持）
+  useEffect(() => {
+      if (!isLoggedIn) return;
+      try {
+          const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
+          if (savedSession) {
+              const parsed = JSON.parse(savedSession);
+              localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+                  ...parsed,
+                  activeMenu,
+                  mustChangePassword
+              }));
+          }
+      } catch (e) {}
+  }, [activeMenu, isLoggedIn, mustChangePassword]);
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -546,35 +592,41 @@ export default function Home() {
   };
 
   const handleLogin = (role, name, dbUser = null) => {
+      const initialMenu = role === 'player' ? '選手ポータル' : 'サマリーダッシュボード';
+      const userIdVal = dbUser ? dbUser.id : null;
+      const linkedIdVal = dbUser && dbUser.linkedPlayerId ? dbUser.linkedPlayerId : null;
+      const mustChangeVal = Boolean(dbUser && dbUser.mustChangePassword);
+
       setUserRole(role);
       setUserName(name);
       setIsLoggedIn(true);
+      setCurrentUserId(userIdVal);
+      setLinkedPlayerId(linkedIdVal);
+      setMustChangePassword(mustChangeVal);
+      setActiveMenu(initialMenu);
 
-      if (dbUser) {
-          setCurrentUserId(dbUser.id);
-          if (dbUser.linkedPlayerId) {
-              setLinkedPlayerId(dbUser.linkedPlayerId);
-          }
-          if (dbUser.mustChangePassword) {
-              setMustChangePassword(true);
-              setIsPasswordModalOpen(true);
-          } else {
-              setMustChangePassword(false);
-          }
-      } else {
-          setCurrentUserId(null);
-          setLinkedPlayerId(null);
-          setMustChangePassword(false);
+      if (mustChangeVal) {
+          setIsPasswordModalOpen(true);
       }
 
-      if (role === 'player') {
-          setActiveMenu('選手ポータル');
-      } else {
-          setActiveMenu('サマリーダッシュボード');
-      }
+      // ★ ブラウザ更新後もログイン状態を保持するために保存
+      try {
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+              isLoggedIn: true,
+              userRole: role,
+              userName: name,
+              currentUserId: userIdVal,
+              linkedPlayerId: linkedIdVal,
+              mustChangePassword: mustChangeVal,
+              activeMenu: initialMenu
+          }));
+      } catch (e) {}
   };
 
   const handleLogout = () => {
+      try {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+      } catch (e) {}
       setIsLoggedIn(false);
       setUserRole('');
       setUserName('');
@@ -744,6 +796,11 @@ export default function Home() {
           <style jsx>{`@keyframes shine { 100% { left: 200%; } }`}</style>
       </div>
   );
+
+  // セッション復元中の一瞬のログイン画面チラつきを防止
+  if (isAuthChecking) {
+      return <div className="h-[100dvh] w-full bg-[#030816]" />;
+  }
 
   if (!isLoggedIn) {
       return <Login onLogin={handleLogin} teamName={teamName} teamLogo={teamLogo} players={playersData} />;

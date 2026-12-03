@@ -12,8 +12,18 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "LOGISTARS データマネジメントシステム",
-  description: "野球チームデータ分析・管理システム",
+  title: "山岸ロジスターズ",
+  description: "山岸ロジスターズ 野球チームデータ分析・管理システム",
+  applicationName: "山岸ロジスターズ",
+  appleWebApp: {
+    capable: true,
+    title: "山岸ロジスターズ",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: "/logo.jpg",
+    apple: "/logo.jpg",
+  },
 };
 
 export const viewport = {
