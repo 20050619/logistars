@@ -13,6 +13,8 @@ import Login from '../components/Login';
 import Settings from '../components/Settings';
 import RetiredPlayers from '../components/RetiredPlayers';
 
+const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
+
 export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userRole, setUserRole] = useState(''); 
@@ -78,6 +80,7 @@ export default function Home() {
 
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ current: '', new: '', confirm: '' });
+  const [showPasswords, setShowPasswords] = useState({ current: false, new: false, confirm: false });
   
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
@@ -100,7 +103,7 @@ export default function Home() {
       });
   };
 
-  const fetchPlayers = () => fetch('https://logistars-backend.onrender.com/api/players/')
+  const fetchPlayers = () => fetch(`${API_BASE}/players/`)
     .then(res => {
         if (!res.ok) throw new Error('API Error');
         return res.json();
@@ -116,7 +119,7 @@ export default function Home() {
         ]));
     });
   
-  const fetchGames = () => fetch('https://logistars-backend.onrender.com/api/games/')
+  const fetchGames = () => fetch(`${API_BASE}/games/`)
     .then(res => {
         if (!res.ok) throw new Error('API Error');
         return res.json();
@@ -131,29 +134,29 @@ export default function Home() {
 
   const fetchExcelResults = async (gameId) => {
       try {
-          const resBat = await fetch('https://logistars-backend.onrender.com/api/excel-batting/');
+          const resBat = await fetch(`${API_BASE}/excel-batting/`);
           if (resBat.ok) setGameBattingResults((await resBat.json()).filter(r => String(r.game) === String(gameId)));
-          const resPit = await fetch('https://logistars-backend.onrender.com/api/excel-pitching/');
+          const resPit = await fetch(`${API_BASE}/excel-pitching/`);
           if (resPit.ok) setGamePitchingResults((await resPit.json()).filter(r => String(r.game) === String(gameId)));
       } catch (err) { }
   };
 
   const fetchAllResults = async () => {
       try {
-          const resBat = await fetch('https://logistars-backend.onrender.com/api/excel-batting/');
+          const resBat = await fetch(`${API_BASE}/excel-batting/`);
           if (resBat.ok) setAllBattingResults(await resBat.json());
           
-          const resPit = await fetch('https://logistars-backend.onrender.com/api/excel-pitching/');
+          const resPit = await fetch(`${API_BASE}/excel-pitching/`);
           if (resPit.ok) setAllPitchingResults(await resPit.json());
 
-          const resAb = await fetch('https://logistars-backend.onrender.com/api/at-bats/');
+          const resAb = await fetch(`${API_BASE}/at-bats/`);
           let abData = [];
           if (resAb.ok) {
               abData = await resAb.json();
               setAtBatRecords(abData);
           }
 
-          const resPitch = await fetch('https://logistars-backend.onrender.com/api/pitches/');
+          const resPitch = await fetch(`${API_BASE}/pitches/`);
           let pitchData = [];
           if (resPitch.ok) {
               pitchData = await resPitch.json();
@@ -193,7 +196,7 @@ export default function Home() {
   };
 
   useEffect(() => {
-    fetch('https://logistars-backend.onrender.com/api/teams/')
+    fetch(`${API_BASE}/teams/`)
       .then(res => res.ok ? res.json() : Promise.reject())
       .then(data => {
         if (data.length > 0) { 
@@ -323,7 +326,7 @@ export default function Home() {
 
       if (teamId) {
           try {
-              const res = await fetch(`https://logistars-backend.onrender.com/api/teams/${teamId}/`, {
+              const res = await fetch(`${API_BASE}/teams/${teamId}/`, {
                   method: 'PATCH',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({
@@ -393,7 +396,7 @@ export default function Home() {
       if (!teamId) { Swal.fire('エラー', 'チームが読み込まれていないか、APIに接続できません', 'error'); return; }
       
       setIsPlayerSubmitting(true);
-      const url = editingPlayer ? `https://logistars-backend.onrender.com/api/players/${editingPlayer.id}/` : 'https://logistars-backend.onrender.com/api/players/';
+      const url = editingPlayer ? `${API_BASE}/players/${editingPlayer.id}/` : `${API_BASE}/players/`;
       const method = editingPlayer ? 'PATCH' : 'POST';
       
       const payload = { ...playerForm, team: teamId };
@@ -428,7 +431,7 @@ export default function Home() {
                   return;
               }
               try {
-                  const req = await fetch(`https://logistars-backend.onrender.com/api/players/${player.id}/`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({retirementDate:res.value})}); 
+                  const req = await fetch(`${API_BASE}/players/${player.id}/`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({retirementDate:res.value})}); 
                   if (req.ok) { fetchPlayers(); } else { Swal.fire('エラー', '通信に失敗しました', 'error'); }
               } catch(e) { Swal.fire('エラー', 'サーバーに接続できません', 'error'); }
           } 
@@ -443,7 +446,7 @@ export default function Home() {
                   return;
               }
               try {
-                  const req = await fetch(`https://logistars-backend.onrender.com/api/players/${player.id}/`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({retirementDate:null})}); 
+                  const req = await fetch(`${API_BASE}/players/${player.id}/`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({retirementDate:null})}); 
                   if (req.ok) { fetchPlayers(); } else { Swal.fire('エラー', '通信に失敗しました', 'error'); }
               } catch(e) { Swal.fire('エラー', 'サーバーに接続できません', 'error'); }
           } 
@@ -469,7 +472,7 @@ export default function Home() {
       }
 
       setIsSubmitting(true);
-      const url = editingGame ? `https://logistars-backend.onrender.com/api/games/${editingGame.id}/` : 'https://logistars-backend.onrender.com/api/games/';
+      const url = editingGame ? `${API_BASE}/games/${editingGame.id}/` : `${API_BASE}/games/`;
       const method = editingGame ? 'PATCH' : 'POST';
 
       try { 
@@ -493,7 +496,7 @@ export default function Home() {
                   Swal.fire('削除完了', 'デモ環境の試合を削除しました。', 'success'); return;
               }
               try {
-                  const res = await fetch(`https://logistars-backend.onrender.com/api/games/${game.id}/`, { method: 'DELETE' });
+                  const res = await fetch(`${API_BASE}/games/${game.id}/`, { method: 'DELETE' });
                   if (res.ok) { fetchGames(); fetchAllResults(); Swal.fire('削除完了', '試合を削除しました。', 'success'); } 
                   else { Swal.fire('エラー', '削除に失敗しました', 'error'); }
               } catch(e) { Swal.fire('通信エラー', 'サーバーに接続できません', 'error'); }
@@ -508,7 +511,7 @@ export default function Home() {
           setSelectedGame(updatedGame); setIsScoreModalOpen(false); Swal.fire('スコア更新', 'デモ環境でスコアを更新しました。', 'success'); return;
       }
       try {
-          const res = await fetch(`https://logistars-backend.onrender.com/api/games/${selectedGame.id}/`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scoreData) });
+          const res = await fetch(`${API_BASE}/games/${selectedGame.id}/`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scoreData) });
           if (res.ok) { 
               const updatedGame = await res.json(); 
               setIsScoreModalOpen(false); 
@@ -525,7 +528,7 @@ export default function Home() {
       setIsUploading(true);
       const formData = new FormData(); formData.append('file', file); formData.append('type', uploadType);
       try {
-          const res = await fetch(`https://logistars-backend.onrender.com/api/games/${selectedGame.id}/upload-excel/`, { method: 'POST', body: formData });
+          const res = await fetch(`${API_BASE}/games/${selectedGame.id}/upload-excel/`, { method: 'POST', body: formData });
           const data = await res.json();
           if (res.ok) { Swal.fire({ title: '一括取込 成功！', text: data.message, icon: 'success' }); fetchExcelResults(selectedGame.id); fetchAllResults(); } 
           else { Swal.fire({ title: '取込エラー', text: data.error || '通信に失敗しました', icon: 'error' }); }
@@ -602,7 +605,7 @@ export default function Home() {
       }
 
       try {
-          const checkRes = await fetch(`https://logistars-backend.onrender.com/api/users/${currentUserId}/`);
+          const checkRes = await fetch(`${API_BASE}/users/${currentUserId}/`);
           if (!checkRes.ok) throw new Error('ユーザー取得失敗');
           const userData = await checkRes.json();
 
@@ -611,7 +614,7 @@ export default function Home() {
               return;
           }
 
-          const updateRes = await fetch(`https://logistars-backend.onrender.com/api/users/${currentUserId}/`, {
+          const updateRes = await fetch(`${API_BASE}/users/${currentUserId}/`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -625,6 +628,7 @@ export default function Home() {
                   setIsPasswordModalOpen(false);
                   setMustChangePassword(false);
                   setPasswordForm({ current: '', new: '', confirm: '' });
+                  setShowPasswords({ current: false, new: false, confirm: false });
               });
           }
       } catch (e) {
@@ -671,7 +675,7 @@ export default function Home() {
           
           <h3 className="text-lg font-black text-slate-700 border-l-4 border-blue-600 pl-3">メインメニュー</h3>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
               <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col h-full relative overflow-hidden group hover:border-blue-300 transition-colors duration-300">
                   <div className="text-5xl mb-4 transform group-hover:scale-110 origin-left transition-transform duration-300">📱</div>
                   <h3 className="text-xl font-black text-[#0b1c3a] mb-2 tracking-wide">試合データを入力する</h3>
@@ -693,6 +697,20 @@ export default function Home() {
                               </div>
                           ))}
                       </div>
+                  </div>
+              </div>
+
+              <div 
+                  onClick={() => setActiveMenu('身体能力データ')}
+                  className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm cursor-pointer transform transition-all duration-300 hover:scale-[1.02] hover:border-cyan-400 hover:shadow-md flex flex-col h-full relative overflow-hidden group"
+              >
+                  <div className="text-5xl mb-4 transform group-hover:scale-110 origin-left transition-transform duration-300">🏃‍♂️</div>
+                  <h3 className="text-xl font-black text-[#0b1c3a] mb-2 tracking-wide">身体測定データを入力</h3>
+                  <p className="text-xs font-bold text-slate-500 flex-1 leading-relaxed">
+                      身長・体重やスプリント、筋力、球速・打球速度などの自分の測定記録を登録・確認します。
+                  </p>
+                  <div className="mt-6 flex items-center text-xs font-bold text-cyan-600 group-hover:text-cyan-700 transition-colors tracking-widest">
+                      測定入力・推移を見る <span className="ml-2 text-lg transform group-hover:translate-x-2 transition-transform duration-300">→</span>
                   </div>
               </div>
 
@@ -1329,15 +1347,63 @@ export default function Home() {
                       )}
                       <div>
                           <label className="text-[10px] font-bold text-slate-500 mb-1 block">現在のパスワード</label>
-                          <input type="password" value={passwordForm.current} onChange={e => setPasswordForm({...passwordForm, current: e.target.value})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" placeholder="入力してください" />
+                          <div className="relative">
+                              <input 
+                                  type={showPasswords.current ? "text" : "password"} 
+                                  value={passwordForm.current} 
+                                  onChange={e => setPasswordForm({...passwordForm, current: e.target.value})} 
+                                  className="w-full border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" 
+                                  placeholder="入力してください" 
+                              />
+                              <button
+                                  type="button"
+                                  onClick={() => setShowPasswords(prev => ({ ...prev, current: !prev.current }))}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base p-1"
+                                  title={showPasswords.current ? "隠す" : "表示する"}
+                              >
+                                  {showPasswords.current ? '🙈' : '👁️'}
+                              </button>
+                          </div>
                       </div>
                       <div>
                           <label className="text-[10px] font-bold text-slate-500 mb-1 block">新しいパスワード</label>
-                          <input type="password" value={passwordForm.new} onChange={e => setPasswordForm({...passwordForm, new: e.target.value})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" placeholder="6文字以上で入力" />
+                          <div className="relative">
+                              <input 
+                                  type={showPasswords.new ? "text" : "password"} 
+                                  value={passwordForm.new} 
+                                  onChange={e => setPasswordForm({...passwordForm, new: e.target.value})} 
+                                  className="w-full border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" 
+                                  placeholder="6文字以上で入力" 
+                              />
+                              <button
+                                  type="button"
+                                  onClick={() => setShowPasswords(prev => ({ ...prev, new: !prev.new }))}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base p-1"
+                                  title={showPasswords.new ? "隠す" : "表示する"}
+                              >
+                                  {showPasswords.new ? '🙈' : '👁️'}
+                              </button>
+                          </div>
                       </div>
                       <div>
                           <label className="text-[10px] font-bold text-slate-500 mb-1 block">新しいパスワード (確認用)</label>
-                          <input type="password" value={passwordForm.confirm} onChange={e => setPasswordForm({...passwordForm, confirm: e.target.value})} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" placeholder="もう一度入力" />
+                          <div className="relative">
+                              <input 
+                                  type={showPasswords.confirm ? "text" : "password"} 
+                                  value={passwordForm.confirm} 
+                                  onChange={e => setPasswordForm({...passwordForm, confirm: e.target.value})} 
+                                  className="w-full border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-sm outline-none focus:border-blue-500 bg-slate-50 focus:bg-white transition-colors" 
+                                  placeholder="もう一度入力" 
+                              />
+                              <button
+                                  type="button"
+                                  onClick={() => setShowPasswords(prev => ({ ...prev, confirm: !prev.confirm }))}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-base p-1"
+                                  title={showPasswords.confirm ? "隠す" : "表示する"}
+                              >
+                                  {showPasswords.confirm ? '🙈' : '👁️'}
+                              </button>
+                          </div>
                       </div>
                   </div>
                   <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3 shrink-0">

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 
-const API_BASE = 'https://logistars-backend.onrender.com/api';
+const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
 export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
     const [userId, setUserId] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [dbUsers, setDbUsers] = useState([]);
@@ -111,14 +112,24 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                         </div>
                         <div className="space-y-1 relative">
                             <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">Password</label>
-                            <input 
-                                type="password" 
-                                value={password} 
-                                onChange={(e) => setPassword(e.target.value)} 
-                                placeholder="Enter your Password"
-                                className="w-full px-3 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-600 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
-                                required
-                            />
+                            <div className="relative">
+                                <input 
+                                    type={showPassword ? "text" : "password"} 
+                                    value={password} 
+                                    onChange={(e) => setPassword(e.target.value)} 
+                                    placeholder="Enter your Password"
+                                    className="w-full pl-3 pr-10 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-600 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword(prev => !prev)}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 transition-colors text-base p-1"
+                                    title={showPassword ? "隠す" : "表示する"}
+                                >
+                                    {showPassword ? '🙈' : '👁️'}
+                                </button>
+                            </div>
                         </div>
 
                         {errorMsg && (

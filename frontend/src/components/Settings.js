@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
 
-const API_BASE = 'https://logistars-backend.onrender.com/api';
+const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
 export default function Settings({ players = [], teamId = null, includeRetiredStats = false, onUpdateIncludeRetired }) {
     const [users, setUsers] = useState([]);

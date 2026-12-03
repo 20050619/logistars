@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Swal from 'sweetalert2';
 
-const API_BASE = 'https://logistars-backend.onrender.com/api';
+const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
 const CATEGORIES = [
     {
@@ -64,6 +64,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     
     const roleStr = String(userRole || '').trim().toLowerCase();
     const isPlayerRole = roleStr === 'player' || roleStr === '一般選手' || roleStr === '選手';
+    const isAdminOrCoach = !isPlayerRole;
 
     const [playersMode, setPlayersMode] = useState('active_only');
     const [sortConfig, setSortConfig] = useState({ key: 'number', direction: 'asc' });
@@ -258,6 +259,16 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         return displayPlayers.find(p => String(p.id) === String(selectedPlayerId)) || displayPlayers[0];
     }, [displayPlayers, selectedPlayerId]);
 
+    // ★ この画面のデータを編集・追加できる権限があるか判定
+    // 管理者・コーチは全員分OK、選手アカウントは「自分自身の選手データ」のみOK
+    const canEditTargetPlayer = useMemo(() => {
+        if (isAdminOrCoach) return true;
+        if (isPlayerRole && linkedPlayerId && String(targetPlayer.id) === String(linkedPlayerId)) {
+            return true;
+        }
+        return false;
+    }, [isAdminOrCoach, isPlayerRole, linkedPlayerId, targetPlayer.id]);
+
     const targetRecords = useMemo(() => {
         return records
             .filter(r => String(r.playerId) === String(targetPlayer.id))
@@ -301,13 +312,20 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     };
 
     const openNewInput = () => {
+        // 選手ログイン時は必ず自分自身の選手IDにセットして入力を開始する
+        let basePlayer = targetPlayer;
+        if (isPlayerRole && linkedPlayerId) {
+            setSelectedPlayerId(String(linkedPlayerId));
+            const selfP = displayPlayers.find(p => String(p.id) === String(linkedPlayerId));
+            if (selfP) basePlayer = selfP;
+        }
         setFormData({
-            height: targetPlayer.height || '',
-            weight: targetPlayer.weight || ''
+            height: basePlayer.height || '',
+            weight: basePlayer.weight || ''
         });
         setMemo('');
         setInputDate(new Date().toISOString().split('T')[0]);
-        setMeasurer('山岸コーチ');
+        setMeasurer(isPlayerRole ? '選手本人入力' : '山岸コーチ');
         setEditingRecordId(null);
         setViewMode('input');
     };
@@ -316,7 +334,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         setFormData(record);
         setMemo(record.memo || '');
         setInputDate(record.date || new Date().toISOString().split('T')[0]);
-        setMeasurer(record.measurer || '');
+        setMeasurer(record.measurer || (isPlayerRole ? '選手本人入力' : ''));
         setEditingRecordId(record.id);
         setViewMode('input');
     };
@@ -327,13 +345,14 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
     // ★ データベース（Render）へ身体能力データを保存・更新する
     const handleSave = async () => {
-        if (!targetPlayer.id) {
+        const saveTargetId = isPlayerRole && linkedPlayerId ? String(linkedPlayerId) : String(targetPlayer.id);
+        if (!saveTargetId) {
             Swal.fire('エラー', '選手が選択されていません', 'error');
             return;
         }
         const { id, playerId, date, measurer: m, memo: mem, ...cleanMeasurements } = formData;
         const payload = {
-            playerId: parseInt(targetPlayer.id, 10),
+            playerId: parseInt(saveTargetId, 10),
             date: inputDate,
             measurer: measurer,
             memo: memo,
@@ -682,11 +701,13 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                 </div>
                             )}
 
-                            {userRole === 'admin' && (
+                            {(isAdminOrCoach || (isPlayerRole && linkedPlayerId)) && (
                                 <button onClick={openNewInput} className="relative flex items-center gap-1.5 px-6 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 text-white border border-cyan-400/30 rounded-xl text-xs font-black transition-all duration-300 shadow-[0_4px_15px_rgba(6,182,212,0.3)] hover:shadow-[0_6px_20px_rgba(6,182,212,0.5)] transform hover:-translate-y-0.5 group overflow-hidden shrink-0 w-full md:w-auto justify-center">
                                     <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out"></div>
                                     <span className="relative z-10 text-base leading-none">＋</span>
-                                    <span className="relative z-10 tracking-widest">測定結果を追加</span>
+                                    <span className="relative z-10 tracking-widest">
+                                        {isPlayerRole ? '自分の測定結果を追加' : '測定結果を追加'}
+                                    </span>
                                 </button>
                             )}
                         </div>
@@ -790,7 +811,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                                 <th className="py-2 font-normal px-2 text-blue-600">30m走</th>
                                                 <th className="py-2 font-normal px-2 text-orange-500">バック走10m</th>
                                                 <th className="py-2 font-normal px-2 text-purple-500">反復横跳び</th>
-                                                {userRole === 'admin' && <th className="py-2 font-normal px-2 rounded-tr">操作</th>}
+                                                {canEditTargetPlayer && <th className="py-2 font-normal px-2 rounded-tr">操作</th>}
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-dashed divide-slate-100">
@@ -802,7 +823,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                                     <td className="py-2.5 px-2 font-bold text-blue-600">{r.sprint_30m || '-'}</td>
                                                     <td className="py-2.5 px-2 font-bold text-orange-500">{r.back_run_10m || '-'}</td>
                                                     <td className="py-2.5 px-2 font-bold text-purple-500">{r.side_steps || '-'}</td>
-                                                    {userRole === 'admin' && (
+                                                    {canEditTargetPlayer && (
                                                         <td className="py-2.5 px-2 flex justify-center gap-1">
                                                             <button onClick={() => openEditInput(r)} className="text-[9px] text-blue-600 border border-blue-200 bg-blue-50 rounded px-1.5 py-0.5 hover:bg-blue-100">編集</button>
                                                             <button onClick={() => handleDelete(r.id)} className="text-[9px] text-red-500 border border-red-200 bg-red-50 rounded px-1.5 py-0.5 hover:bg-red-100">削除</button>
@@ -844,18 +865,24 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
             <div className="px-4 md:px-6 pt-6 max-w-[1400px] mx-auto">
                 <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row gap-6 items-center shadow-sm mb-6 relative">
-                    <div className="absolute top-4 right-4">
-                        <select value={selectedPlayerId} onChange={(e) => setSelectedPlayerId(e.target.value)} className="border border-blue-300 rounded-lg px-3 py-1.5 text-xs font-bold text-blue-700 outline-none focus:border-blue-500 bg-blue-50/50 shadow-sm cursor-pointer">
-                            {displayPlayers.map(p => (
-                                <option 
-                                    key={p.id} 
-                                    value={p.id}
-                                    className={p.isRetired ? "text-slate-400 font-normal" : "text-black"}
-                                >
-                                    #{p.number} {p.displayName}
-                                </option>
-                            ))}
-                        </select>
+                    <div className="md:absolute md:top-4 md:right-4 w-full md:w-auto flex justify-end">
+                        {isPlayerRole ? (
+                            <span className="border border-blue-200 rounded-lg px-3 py-1.5 text-xs font-bold text-blue-700 bg-blue-50">
+                                #{targetPlayer.number} {targetPlayer.displayName} (本人入力)
+                            </span>
+                        ) : (
+                            <select value={selectedPlayerId} onChange={(e) => setSelectedPlayerId(e.target.value)} className="border border-blue-300 rounded-lg px-3 py-1.5 text-xs font-bold text-blue-700 outline-none focus:border-blue-500 bg-blue-50/50 shadow-sm cursor-pointer">
+                                {displayPlayers.map(p => (
+                                    <option 
+                                        key={p.id} 
+                                        value={p.id}
+                                        className={p.isRetired ? "text-slate-400 font-normal" : "text-black"}
+                                    >
+                                        #{p.number} {p.displayName}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                     </div>
 
                     <div className="w-24 h-28 bg-slate-100 rounded-lg overflow-hidden border border-slate-200 shrink-0 shadow-sm flex items-center justify-center">

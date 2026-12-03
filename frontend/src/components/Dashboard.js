@@ -87,10 +87,10 @@ export default function Dashboard() {
         const fetchData = async () => {
             try {
                 const [resGames, resBat, resPit, resPlayers] = await Promise.all([
-                    fetch('https://logistars-backend.onrender.com/api/games/'),
-                    fetch('https://logistars-backend.onrender.com/api/excel-batting/'),
-                    fetch('https://logistars-backend.onrender.com/api/excel-pitching/'),
-                    fetch('https://logistars-backend.onrender.com/api/players/')
+                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/games/`),
+                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/excel-batting/`),
+                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/excel-pitching/`),
+                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/players/`)
                 ]);
 
                 if (resGames.ok && resBat.ok && resPit.ok && resPlayers.ok) {
