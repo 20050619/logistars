@@ -180,16 +180,16 @@ export default function Settings({ players = [], teamId = null, includeRetiredSt
     return (
         <div className="space-y-4 animate-fade-in w-full">
             <div className="bg-white border border-slate-200 shadow-sm rounded-xl overflow-hidden mt-4">
-                <div className="bg-[#0b1c3a] px-6 py-4 border-b border-[#1e3a8a] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
-                    <h2 className="font-bold text-lg text-white flex items-center gap-2">退団者データの集計設定</h2>
+                <div className="bg-[#0b1c3a] px-4 md:px-6 py-4 border-b border-[#1e3a8a] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
+                    <h2 className="font-bold text-base md:text-lg text-white flex items-center gap-2">退団者データの集計設定</h2>
                     <p className="text-[10px] text-blue-200 mt-1 tracking-wide">チーム成績やランキングに退団者を含めるか設定します（全端末に反映）</p>
                 </div>
-                <div className="p-6">
+                <div className="p-4 md:p-6">
                     <p className="text-xs font-bold text-slate-700 mb-2">退団選手の成績反映（管理者・役員向け）</p>
                     <p className="text-[10px] text-slate-500 mb-4">
                         ※「一般選手」でログインしている場合は、この設定に関わらず常に退団者の成績は非表示（除外）となります。
                     </p>
-                    <div className="flex items-center gap-6">
+                    <div className="flex flex-wrap items-center gap-4 md:gap-6">
                         <label className="flex items-center gap-2 cursor-pointer text-xs">
                             <input 
                                 type="radio" 
@@ -215,97 +215,184 @@ export default function Settings({ players = [], teamId = null, includeRetiredSt
             </div>
 
             <div className="bg-white border border-slate-200 shadow-sm rounded-xl overflow-hidden mt-4">
-                <div className="bg-[#0b1c3a] px-6 py-4 flex flex-col sm:flex-row justify-between sm:items-center border-b border-[#1e3a8a] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] gap-4">
+                <div className="bg-[#0b1c3a] px-4 md:px-6 py-4 flex flex-col sm:flex-row justify-between sm:items-center border-b border-[#1e3a8a] bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] gap-3">
                     <div>
-                        <h2 className="font-bold text-lg text-white flex items-center gap-2">登録アカウント一覧</h2>
+                        <h2 className="font-bold text-base md:text-lg text-white flex items-center gap-2">登録アカウント一覧</h2>
                         <p className="text-[10px] text-blue-200 mt-1 tracking-wide">※ 選手マスタで退団日を迎えた選手のアカウントは自動的にブロックされます</p>
                     </div>
-                    <button onClick={() => handleOpenModal()} className="relative flex items-center justify-center gap-1.5 px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 text-white border border-cyan-400/30 rounded-lg text-xs font-black transition-all duration-300 shadow-[0_4px_15px_rgba(6,182,212,0.3)] hover:shadow-[0_6px_20px_rgba(6,182,212,0.5)] transform hover:-translate-y-0.5 group overflow-hidden shrink-0">
+                    <button onClick={() => handleOpenModal()} className="relative flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-500 hover:to-blue-600 text-white border border-cyan-400/30 rounded-lg text-xs font-black transition-all duration-300 shadow-[0_4px_15px_rgba(6,182,212,0.3)] hover:shadow-[0_6px_20px_rgba(6,182,212,0.5)] transform hover:-translate-y-0.5 group overflow-hidden shrink-0 w-full sm:w-auto">
                         <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out"></div>
                         <span className="relative z-10 text-base leading-none">＋</span>
                         <span className="relative z-10 tracking-widest">新規アカウント発行</span>
                     </button>
                 </div>
-                
-                <div className="overflow-x-auto hide-scrollbar">
-                    {isLoadingUsers ? (
-                        <div className="p-8 text-center text-xs text-slate-400 font-bold">データベースから読み込み中...</div>
-                    ) : users.length === 0 ? (
-                        <div className="p-8 text-center text-xs text-slate-500 font-bold">登録されているアカウントはありません。「新規アカウント発行」から作成してください。</div>
-                    ) : (
-                        <table className="w-full text-sm text-left whitespace-nowrap">
-                            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 text-xs font-bold">
-                                <tr>
-                                    <th className="py-3 px-6">ユーザーID / メールアドレス</th>
-                                    <th className="py-3 px-4">権限 (ロール)</th>
-                                    <th className="py-3 px-4">紐付け選手データ</th>
-                                    <th className="py-3 px-4 text-center">ログイン許可</th>
-                                    <th className="py-3 px-4 text-center">操作</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {users.map(user => {
-                                    const role = roles[user.role];
-                                    const linkedPlayer = players.find(p => String(p.id) === String(user.linkedPlayerId));
-                                    const today = new Date(); today.setHours(0,0,0,0);
-                                    const isRetired = linkedPlayer && linkedPlayer.retirementDate && new Date(linkedPlayer.retirementDate) <= today;
-                                    const effectiveIsActive = isRetired ? false : user.isActive;
-                                    
-                                    return (
-                                        <tr key={user.id} className={`hover:bg-slate-50 transition-colors ${!effectiveIsActive ? 'bg-slate-50/50' : ''}`}>
-                                            <td className="py-3 px-6">
-                                                <div className="font-bold text-[#0b1c3a]">{user.username}</div>
-                                                <div className="text-[10px] text-slate-400">{user.email || '-'}</div>
-                                                {user.mustChangePassword && <span className="inline-block mt-1 bg-amber-100 text-amber-700 border border-amber-300 text-[8px] px-1.5 py-0.5 rounded font-bold">初期設定未完了</span>}
-                                            </td>
-                                            <td className="py-3 px-4">
-                                                <span className={`px-2.5 py-1 rounded text-[10px] font-bold border shadow-sm ${role?.color || ''}`}>
-                                                    {role?.label || '-'}
-                                                </span>
-                                            </td>
-                                            <td className="py-3 px-4">
-                                                {user.role === 'player' ? (
-                                                    linkedPlayer ? (
-                                                        <div className="flex items-center gap-3">
-                                                            <span className="w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[10px] overflow-hidden">
-                                                                {linkedPlayer.photo ? <img src={linkedPlayer.photo} alt="P" className="w-full h-full object-cover"/> : <span className="text-slate-300">👤</span>}
-                                                            </span>
-                                                            <div>
-                                                                <span className="font-bold text-slate-700 text-xs">{linkedPlayer.name}</span>
-                                                                <span className="text-[9px] text-slate-400 ml-2">#{linkedPlayer.number}</span>
-                                                                {isRetired && <span className="text-[9px] text-red-500 font-bold ml-2">(退団済)</span>}
-                                                            </div>
-                                                        </div>
-                                                    ) : <span className="text-red-500 text-xs font-bold bg-red-50 px-2 py-1 rounded border border-red-200">紐付けなし (未設定)</span>
-                                                ) : (
-                                                    <span className="text-slate-300 text-xs">-</span>
+
+                {isLoadingUsers ? (
+                    <div className="p-8 text-center text-xs text-slate-400 font-bold">データベースから読み込み中...</div>
+                ) : users.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500 font-bold">登録されているアカウントはありません。「新規アカウント発行」から作成してください。</div>
+                ) : (
+                    <>
+                        {/* スマホ専用：横スクロール不要のアカウントカード一覧 */}
+                        <div className="md:hidden p-3 space-y-3 bg-slate-100/70">
+                            {users.map(user => {
+                                const role = roles[user.role];
+                                const linkedPlayer = players.find(p => String(p.id) === String(user.linkedPlayerId));
+                                const today = new Date(); today.setHours(0,0,0,0);
+                                const isRetired = linkedPlayer && linkedPlayer.retirementDate && new Date(linkedPlayer.retirementDate) <= today;
+                                const effectiveIsActive = isRetired ? false : user.isActive;
+
+                                return (
+                                    <div key={user.id} className={`bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-sm space-y-3 ${!effectiveIsActive ? 'bg-slate-50/80 opacity-85' : ''}`}>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-black text-base text-[#0b1c3a] break-all">{user.username}</span>
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${role?.color || ''}`}>
+                                                        {role?.label || '-'}
+                                                    </span>
+                                                </div>
+                                                <div className="text-[11px] text-slate-400 break-all mt-0.5">{user.email || 'メールアドレス未設定'}</div>
+                                                {user.mustChangePassword && (
+                                                    <span className="inline-block mt-1.5 bg-amber-100 text-amber-700 border border-amber-300 text-[9px] px-2 py-0.5 rounded font-bold">
+                                                        初期設定未完了
+                                                    </span>
                                                 )}
-                                            </td>
-                                            <td className="py-3 px-4 text-center">
-                                                <button 
+                                            </div>
+
+                                            <div className="flex flex-col items-end shrink-0">
+                                                <button
                                                     onClick={() => !isRetired && toggleStatus(user)}
                                                     disabled={isRetired}
                                                     className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${effectiveIsActive ? 'bg-emerald-500 shadow-inner' : 'bg-slate-300'} ${isRetired ? 'cursor-not-allowed opacity-60' : ''}`}
                                                 >
                                                     <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform ${effectiveIsActive ? 'translate-x-4.5' : 'translate-x-1'}`} />
                                                 </button>
-                                                <div className={`text-[9px] mt-1 font-bold ${effectiveIsActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                                <span className={`text-[9px] mt-1 font-bold ${effectiveIsActive ? 'text-emerald-600' : 'text-slate-400'}`}>
                                                     {isRetired ? '自動ブロック' : (effectiveIsActive ? '有効' : 'ブロック')}
-                                                </div>
-                                            </td>
-                                            <td className="py-3 px-4 text-center">
-                                                <div className="flex justify-center gap-2">
-                                                    <button onClick={() => handleOpenModal(user)} className="text-[10px] bg-white border border-slate-300 text-blue-600 px-3 py-1.5 rounded shadow-sm hover:bg-blue-50 font-bold transition-colors">✏️ 編集(再設定)</button>
-                                                    <button onClick={() => handleDelete(user.id)} className="text-[10px] bg-white border border-slate-300 text-red-500 px-3 py-1.5 rounded shadow-sm hover:bg-red-50 font-bold transition-colors">🗑️ 削除</button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    )}
-                </div>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {user.role === 'player' && (
+                                            <div className="bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 flex items-center justify-start gap-2.5">
+                                                <span className="text-[10px] font-bold text-slate-500 shrink-0">紐付け選手：</span>
+                                                {linkedPlayer ? (
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <span className="w-6 h-6 rounded-full bg-white border border-slate-200 flex items-center justify-center text-[10px] overflow-hidden shrink-0 shadow-xs">
+                                                            {linkedPlayer.photo ? <img src={linkedPlayer.photo} alt="P" className="w-full h-full object-cover" /> : <span className="text-slate-300">👤</span>}
+                                                        </span>
+                                                        <span className="bg-[#0b1c3a] text-white text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 leading-none">
+                                                            #{linkedPlayer.number || '-'}
+                                                        </span>
+                                                        <span className="font-bold text-slate-800 text-xs truncate">
+                                                            {linkedPlayer.name}
+                                                        </span>
+                                                        {isRetired && <span className="text-[9px] text-red-500 font-bold shrink-0">(退団済)</span>}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-red-500 text-[10px] font-bold bg-red-50 px-2 py-0.5 rounded border border-red-200">
+                                                        紐付けなし (未設定)
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                                            <button
+                                                onClick={() => handleOpenModal(user)}
+                                                className="flex-1 text-xs bg-white border border-slate-300 text-blue-600 py-2 rounded-lg shadow-sm hover:bg-blue-50 active:scale-95 font-bold transition-all"
+                                            >
+                                                ✏️ 編集(再設定)
+                                            </button>
+                                            <button
+                                                onClick={() => handleDelete(user.id)}
+                                                className="px-3.5 py-2 text-xs bg-red-50 border border-red-200 text-red-500 rounded-lg shadow-sm hover:bg-red-100 active:scale-95 font-bold transition-all shrink-0"
+                                            >
+                                                🗑️ 削除
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* PC専用：従来のテーブル表示 */}
+                        <div className="hidden md:block overflow-x-auto hide-scrollbar">
+                            <table className="w-full text-sm text-left whitespace-nowrap">
+                                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 text-xs font-bold">
+                                    <tr>
+                                        <th className="py-3 px-6">ユーザーID / メールアドレス</th>
+                                        <th className="py-3 px-4">権限 (ロール)</th>
+                                        <th className="py-3 px-4">紐付け選手データ</th>
+                                        <th className="py-3 px-4 text-center">ログイン許可</th>
+                                        <th className="py-3 px-4 text-center">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {users.map(user => {
+                                        const role = roles[user.role];
+                                        const linkedPlayer = players.find(p => String(p.id) === String(user.linkedPlayerId));
+                                        const today = new Date(); today.setHours(0,0,0,0);
+                                        const isRetired = linkedPlayer && linkedPlayer.retirementDate && new Date(linkedPlayer.retirementDate) <= today;
+                                        const effectiveIsActive = isRetired ? false : user.isActive;
+                                        
+                                        return (
+                                            <tr key={user.id} className={`hover:bg-slate-50 transition-colors ${!effectiveIsActive ? 'bg-slate-50/50' : ''}`}>
+                                                <td className="py-3 px-6">
+                                                    <div className="font-bold text-[#0b1c3a]">{user.username}</div>
+                                                    <div className="text-[10px] text-slate-400">{user.email || '-'}</div>
+                                                    {user.mustChangePassword && <span className="inline-block mt-1 bg-amber-100 text-amber-700 border border-amber-300 text-[8px] px-1.5 py-0.5 rounded font-bold">初期設定未完了</span>}
+                                                </td>
+                                                <td className="py-3 px-4">
+                                                    <span className={`px-2.5 py-1 rounded text-[10px] font-bold border shadow-sm ${role?.color || ''}`}>
+                                                        {role?.label || '-'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4">
+                                                    {user.role === 'player' ? (
+                                                        linkedPlayer ? (
+                                                            <div className="flex items-center gap-3">
+                                                                <span className="w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[10px] overflow-hidden">
+                                                                    {linkedPlayer.photo ? <img src={linkedPlayer.photo} alt="P" className="w-full h-full object-cover"/> : <span className="text-slate-300">👤</span>}
+                                                                </span>
+                                                                <div>
+                                                                    <span className="font-bold text-slate-700 text-xs">{linkedPlayer.name}</span>
+                                                                    <span className="text-[9px] text-slate-400 ml-2">#{linkedPlayer.number}</span>
+                                                                    {isRetired && <span className="text-[9px] text-red-500 font-bold ml-2">(退団済)</span>}
+                                                                </div>
+                                                            </div>
+                                                        ) : <span className="text-red-500 text-xs font-bold bg-red-50 px-2 py-1 rounded border border-red-200">紐付けなし (未設定)</span>
+                                                    ) : (
+                                                        <span className="text-slate-300 text-xs">-</span>
+                                                    )}
+                                                </td>
+                                                <td className="py-3 px-4 text-center">
+                                                    <button 
+                                                        onClick={() => !isRetired && toggleStatus(user)}
+                                                        disabled={isRetired}
+                                                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${effectiveIsActive ? 'bg-emerald-500 shadow-inner' : 'bg-slate-300'} ${isRetired ? 'cursor-not-allowed opacity-60' : ''}`}
+                                                    >
+                                                        <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform ${effectiveIsActive ? 'translate-x-4.5' : 'translate-x-1'}`} />
+                                                    </button>
+                                                    <div className={`text-[9px] mt-1 font-bold ${effectiveIsActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                                        {isRetired ? '自動ブロック' : (effectiveIsActive ? '有効' : 'ブロック')}
+                                                    </div>
+                                                </td>
+                                                <td className="py-3 px-4 text-center">
+                                                    <div className="flex justify-center gap-2">
+                                                        <button onClick={() => handleOpenModal(user)} className="text-[10px] bg-white border border-slate-300 text-blue-600 px-3 py-1.5 rounded shadow-sm hover:bg-blue-50 font-bold transition-colors">✏️ 編集(再設定)</button>
+                                                        <button onClick={() => handleDelete(user.id)} className="text-[10px] bg-white border border-slate-300 text-red-500 px-3 py-1.5 rounded shadow-sm hover:bg-red-50 font-bold transition-colors">🗑️ 削除</button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                )}
             </div>
 
             {isModalOpen && (

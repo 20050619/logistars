@@ -997,7 +997,7 @@ export default function Home() {
                                     <div className="flex px-2 overflow-x-auto whitespace-nowrap hide-scrollbar text-xs font-bold bg-[#08152c]">
                                         <button onClick={() => setSettingsTab('system')} className={`px-4 py-3 border-b-4 transition-colors ${settingsTab === 'system' ? 'border-white text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>基本・システム設定</button><button onClick={() => setSettingsTab('account')} className={`px-4 py-3 border-b-4 transition-colors ${settingsTab === 'account' ? 'border-white text-white' : 'border-transparent text-slate-400 hover:text-white'}`}>権限・アカウント管理</button>
                                     </div>
-                                </div>
+                            </div>
 
                                 <div className="p-4 md:p-6 bg-slate-50 min-h-screen border-b border-slate-200 shadow-sm">
                                     {settingsTab === 'system' && (
@@ -1041,11 +1041,11 @@ export default function Home() {
                                                                 <div className="flex items-center gap-1 bg-white border border-slate-300 rounded p-1 shadow-sm">
                                                                     <span className="text-[10px] text-slate-500 font-bold px-2">開始日</span>
                                                                     <select value={seasonStartMonth} onChange={e => setSeasonStartMonth(e.target.value)} className="outline-none text-sm font-bold w-12 text-center">
-                                                                        {[...Array(12)].map((_, i) =><option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                                                                        {[...Array(12)].map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                                                                     </select>
                                                                     <span className="text-xs text-slate-500">月</span>
                                                                     <select value={seasonStartDay} onChange={e => setSeasonStartDay(e.target.value)} className="outline-none text-sm font-bold w-12 text-center">
-                                                                        {[...Array(31)].map((_, i) =><option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                                                                        {[...Array(31)].map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                                                                     </select>
                                                                     <span className="text-xs text-slate-500 pr-2">日</span>
                                                                 </div>
@@ -1053,11 +1053,11 @@ export default function Home() {
                                                                 <div className="flex items-center gap-1 bg-white border border-slate-300 rounded p-1 shadow-sm">
                                                                     <span className="text-[10px] text-slate-500 font-bold px-2">終了日</span>
                                                                     <select value={seasonEndMonth} onChange={e => setSeasonEndMonth(e.target.value)} className="outline-none text-sm font-bold w-12 text-center">
-                                                                        {[...Array(12)].map((_, i) =><option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                                                                        {[...Array(12)].map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                                                                     </select>
                                                                     <span className="text-xs text-slate-500">月</span>
                                                                     <select value={seasonEndDay} onChange={e => setSeasonEndDay(e.target.value)} className="outline-none text-sm font-bold w-12 text-center">
-                                                                        {[...Array(31)].map((_, i) =><option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                                                                        {[...Array(31)].map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                                                                     </select>
                                                                     <span className="text-xs text-slate-500 pr-2">日</span>
                                                                 </div>
@@ -1131,40 +1131,102 @@ export default function Home() {
                                                 const isRetired = p.retirementDate && new Date(p.retirementDate) <= today;
                                                 const isRetiringSoon = p.retirementDate && new Date(p.retirementDate) > today;
                                                 return (
-                                                    <div key={p.id} className={`bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-sm flex items-center justify-between gap-3 ${p.retirementDate ? 'opacity-70 bg-slate-50' : ''}`}><div className="flex items-center gap-3 min-w-0"><div className="relative shrink-0"><div className="w-12 h-12 rounded-full bg-slate-100 overflow-hidden border-2 border-slate-200 flex items-center justify-center shadow-sm"> {p.photo ? <img src={p.photo} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-xl text-slate-400">👤</span>} </div><span className="absolute -bottom-1 -right-1 bg-[#0b1c3a] text-white text-[10px] font-black px-1.5 py-0.5 rounded-md shadow border border-white/20 leading-none"> #{p.number || '-'} </span></div>  <div className="min-w-0"><div className="flex items-center gap-1.5 flex-wrap"><p className="font-black text-base text-slate-800 truncate">{p.name}</p> {isRetired && <span className="bg-slate-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">退団済</span>} {isRetiringSoon && <span className="bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">退団予定</span>} </div><div className="flex items-center gap-1.5 mt-1 flex-wrap"><span className="bg-blue-50 text-[#0b1c3a] border border-blue-200/80 text-[10px] font-bold px-2 py-0.5 rounded-md"> {p.position || '未設定'} </span><span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-md"> {p.batting_hand || '未設定'} </span></div></div></div>  {userRole === 'admin' && (<div className="flex items-center gap-1.5 shrink-0"><button onClick={() => openEditPlayerModal(p)} className="px-2.5 py-2 bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold hover:bg-slate-100 active:scale-95 transition shadow-sm whitespace-nowrap"> ✏️ 編集 </button> {p.retirementDate ? (<button onClick={() => handleCancelRetire(p)} className="px-2.5 py-2 bg-white text-slate-600 border border-slate-300 rounded-lg text-[11px] font-bold hover:bg-slate-100 active:scale-95 transition shadow-sm whitespace-nowrap"> ↩ 復帰 </button>) : (<button onClick={() => handleRetirePlayer(p)} className="px-2.5 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg text-[11px] font-bold hover:bg-red-100 active:scale-95 transition shadow-sm whitespace-nowrap"> 🚪 退団 </button>)} </div>)} </div>);
-                                            }))} </div>  {/* 💻 PC専用：一覧テーブル */} <div className="hidden md:block overflow-x-auto"><table className="w-full text-sm text-center"><thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-xs"><tr><th className="py-3">背番号</th><th className="text-left pl-4">選手名</th><th>ポジション</th><th>投打</th> {userRole === 'admin' && <th>アクション</th>} </tr></thead><tbody className="divide-y divide-slate-100"> {playersData.map(p => {
-                                                const isRetired = p.retirementDate && new Date(p.retirementDate) <= today; const isRetiringSoon = p.retirementDate && new Date(p.retirementDate) > today; return (<tr key={p.id} className={`hover:bg-slate-50 transition-colors ${p.retirementDate ? 'bg-slate-50 opacity-70' : ''}`}>
-                                                    <td className="py-3 font-bold text-lg text-[#0b1c3a]">{p.number || '-'}</td>
-                                                    <td className="py-3 font-bold text-slate-800 text-left pl-4">
-                                                        <div className="flex items-center gap-3">
-                                                            <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-300 flex items-center justify-center shrink-0 shadow-sm">
-                                                                {p.photo ? <img src={p.photo} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-sm text-slate-400">👤</span>}
+                                                    <div key={p.id} className={`bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-sm flex items-center justify-between gap-3 ${p.retirementDate ? 'opacity-70 bg-slate-50' : ''}`}>
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div className="relative shrink-0">
+                                                                <div className="w-12 h-12 rounded-full bg-slate-100 overflow-hidden border-2 border-slate-200 flex items-center justify-center shadow-sm">
+                                                                    {p.photo ? <img src={p.photo} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-xl text-slate-400">👤</span>}
+                                                                </div>
+                                                                <span className="absolute -bottom-1 -right-1 bg-[#0b1c3a] text-white text-[10px] font-black px-1.5 py-0.5 rounded-md shadow border border-white/20 leading-none">
+                                                                    #{p.number || '-'}
+                                                                </span>
                                                             </div>
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <span>{p.name}</span>
-                                                                {isRetired && <span className="bg-slate-500 text-white text-[10px] px-2 py-0.5 rounded shadow-sm">退団済</span>}
-                                                                {isRetiringSoon && <span className="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded shadow-sm">退団予定</span>}
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                                    <p className="font-black text-base text-slate-800 truncate">{p.name}</p>
+                                                                    {isRetired && <span className="bg-slate-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">退団済</span>}
+                                                                    {isRetiringSoon && <span className="bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">退団予定</span>}
+                                                                </div>
+                                                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                                                    <span className="bg-blue-50 text-[#0b1c3a] border border-blue-200/80 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                                                        {p.position || '未設定'}
+                                                                    </span>
+                                                                    <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                                                        {p.batting_hand || '未設定'}
+                                                                    </span>
+                                                                </div>
                                                             </div>
                                                         </div>
-                                                    </td>
-                                                    <td className="py-3 text-slate-600">{p.position || '-'}</td>
-                                                    <td className="py-3 text-slate-600">{p.batting_hand || '-'}</td>
-
-                                                    {userRole === 'admin' && (
-                                                        <td className="py-3 flex justify-center gap-2">
-                                                            <button onClick={() => openEditPlayerModal(p)} className="bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-1">✏️ 編集</button>
-                                                            {p.retirementDate ? (
-                                                                <button onClick={() => handleCancelRetire(p)} className="bg-white text-slate-500 border border-slate-300 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-1">↩ 復帰</button>
-                                                            ) : (
-                                                                <button onClick={() => handleRetirePlayer(p)} className="bg-red-50 text-red-600 border border-red-200 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-red-100 transition shadow-sm flex items-center gap-1">🚪 退団</button>
-                                                            )}
-                                                        </td>
-                                                    )}
-                                                </tr>
+                                                        {userRole === 'admin' && (
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                <button onClick={() => openEditPlayerModal(p)} className="px-2.5 py-2 bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold hover:bg-slate-100 active:scale-95 transition shadow-sm whitespace-nowrap">
+                                                                    ✏️ 編集
+                                                                </button>
+                                                                {p.retirementDate ? (
+                                                                    <button onClick={() => handleCancelRetire(p)} className="px-2.5 py-2 bg-white text-slate-600 border border-slate-300 rounded-lg text-[11px] font-bold hover:bg-slate-100 active:scale-95 transition shadow-sm whitespace-nowrap">
+                                                                        ↩ 復帰
+                                                                    </button>
+                                                                ) : (
+                                                                    <button onClick={() => handleRetirePlayer(p)} className="px-2.5 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg text-[11px] font-bold hover:bg-red-100 active:scale-95 transition shadow-sm whitespace-nowrap">
+                                                                        🚪 退団
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 );
-                                            })}
+                                            })
+                                        )}
+                                    </div>
+
+                                    {/* 💻 PC専用：一覧テーブル */}
+                                    <div className="hidden md:block overflow-x-auto">
+                                        <table className="w-full text-sm text-center">
+                                            <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-xs">
+                                                <tr>
+                                                    <th className="py-3">背番号</th>
+                                                    <th className="text-left pl-4">選手名</th>
+                                                    <th>ポジション</th>
+                                                    <th>投打</th>
+                                                    {userRole === 'admin' && <th>アクション</th>}
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {playersData.map(p => {
+                                                    const isRetired = p.retirementDate && new Date(p.retirementDate) <= today;
+                                                    const isRetiringSoon = p.retirementDate && new Date(p.retirementDate) > today;
+                                                    return (
+                                                        <tr key={p.id} className={`hover:bg-slate-50 transition-colors ${p.retirementDate ? 'bg-slate-50 opacity-70' : ''}`}>
+                                                            <td className="py-3 font-bold text-lg text-[#0b1c3a]">{p.number || '-'}</td>
+                                                            <td className="py-3 font-bold text-slate-800 text-left pl-4">
+                                                                <div className="flex items-center gap-3">
+                                                                    <div className="w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-300 flex items-center justify-center shrink-0 shadow-sm">
+                                                                        {p.photo ? <img src={p.photo} alt={p.name} className="w-full h-full object-cover" /> : <span className="text-sm text-slate-400">👤</span>}
+                                                                    </div>
+                                                                    <div className="flex flex-wrap items-center gap-2">
+                                                                        <span>{p.name}</span>
+                                                                        {isRetired && <span className="bg-slate-500 text-white text-[10px] px-2 py-0.5 rounded shadow-sm">退団済</span>}
+                                                                        {isRetiringSoon && <span className="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded shadow-sm">退団予定</span>}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+                                                            <td className="py-3 text-slate-600">{p.position || '-'}</td>
+                                                            <td className="py-3 text-slate-600">{p.batting_hand || '-'}</td>
+                                                            {userRole === 'admin' && (
+                                                                <td className="py-3 flex justify-center gap-2">
+                                                                    <button onClick={() => openEditPlayerModal(p)} className="bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-1">✏️ 編集</button>
+                                                                    {p.retirementDate ? (
+                                                                        <button onClick={() => handleCancelRetire(p)} className="bg-white text-slate-500 border border-slate-300 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-slate-100 transition shadow-sm flex items-center gap-1">↩ 復帰</button>
+                                                                    ) : (
+                                                                        <button onClick={() => handleRetirePlayer(p)} className="bg-red-50 text-red-600 border border-red-200 px-3 py-1.5 rounded text-[10px] font-bold hover:bg-red-100 transition shadow-sm flex items-center gap-1">🚪 退団</button>
+                                                                    )}
+                                                                </td>
+                                                            )}
+                                                        </tr>
+                                                    );
+                                                })}
                                             </tbody>
-                                            </table>
+                                        </table>
                                     </div>
                                 </div>
                             </div>
@@ -1307,8 +1369,12 @@ export default function Home() {
                                                 <table className="w-full text-sm text-left">
                                                     <thead className="bg-slate-100 text-slate-600 border-b border-slate-200 text-xs">
                                                         <tr>
-                                                            <th className="px-4 py-3">試合日</th><th className="px-4 py-3">種別</th><th className="px-4 py-3">対戦相手</th>
-                                                            <th className="px-4 py-3 text-center">スコア</th><th className="px-4 py-3">場所</th><th className="px-4 py-3 text-center">状態</th>
+                                                            <th className="px-4 py-3">試合日</th>
+                                                            <th className="px-4 py-3">種別</th>
+                                                            <th className="px-4 py-3">対戦相手</th>
+                                                            <th className="px-4 py-3 text-center">スコア</th>
+                                                            <th className="px-4 py-3">場所</th>
+                                                            <th className="px-4 py-3 text-center">状態</th>
                                                             <th className="px-4 py-3 text-center">アクション</th>
                                                         </tr>
                                                     </thead>
@@ -1431,7 +1497,22 @@ export default function Home() {
                                                 <div className="overflow-x-auto border border-slate-200 rounded hide-scrollbar">
                                                     <table className="w-full text-center text-xs md:text-sm whitespace-nowrap">
                                                         <thead className="bg-slate-100 text-slate-600 text-[10px] md:text-xs border-b border-slate-200">
-                                                            <tr><th className="py-2 px-3">背番号</th><th className="py-2 px-3">位置</th><th className="py-2 px-3 text-left">選手名</th><th className="py-2 px-3">打席</th><th className="py-2 px-3">打数</th><th className="py-2 px-3">得点</th><th className="py-2 px-3 bg-yellow-50">安打</th><th className="py-2 px-3">二塁打</th><th className="py-2 px-3">三塁打</th><th className="py-2 px-3 bg-red-50">本塁打</th><th className="py-2 px-3 font-bold text-blue-700">打点</th><th className="py-2 px-3">盗塁</th><th className="py-2 px-3">四球</th><th className="py-2 px-3">三振</th></tr>
+                                                            <tr>
+                                                                <th className="py-2 px-3">背番号</th>
+                                                                <th className="py-2 px-3">位置</th>
+                                                                <th className="py-2 px-3 text-left">選手名</th>
+                                                                <th className="py-2 px-3">打席</th>
+                                                                <th className="py-2 px-3">打数</th>
+                                                                <th className="py-2 px-3">得点</th>
+                                                                <th className="py-2 px-3 bg-yellow-50">安打</th>
+                                                                <th className="py-2 px-3">二塁打</th>
+                                                                <th className="py-2 px-3">三塁打</th>
+                                                                <th className="py-2 px-3 bg-red-50">本塁打</th>
+                                                                <th className="py-2 px-3 font-bold text-blue-700">打点</th>
+                                                                <th className="py-2 px-3">盗塁</th>
+                                                                <th className="py-2 px-3">四球</th>
+                                                                <th className="py-2 px-3">三振</th>
+                                                            </tr>
                                                         </thead>
                                                         <tbody className="divide-y divide-slate-100">
                                                             {unifiedGameBattingStats.length === 0 ? (
@@ -1445,10 +1526,17 @@ export default function Home() {
                                                                             <td className="py-2 px-3 font-bold text-[#0b1c3a]">{p.number || '-'}</td>
                                                                             <td className="py-2 px-3 text-[10px] md:text-xs">{r.pos || '-'}</td>
                                                                             <td className="py-2 px-3 font-bold text-left text-[#0b1c3a]">{p.name || '不明'}</td>
-                                                                            <td className="py-2 px-3">{r.pa}</td><td className="py-2 px-3">{r.ab}</td><td className="py-2 px-3">{r.r}</td>
-                                                                            <td className="py-2 px-3 font-bold bg-yellow-50/30">{r.h}</td><td className="py-2 px-3">{r.d2}</td><td className="py-2 px-3">{r.d3}</td>
-                                                                            <td className="py-2 px-3 font-bold bg-red-50/30">{r.hr}</td><td className="py-2 px-3 font-bold text-blue-700">{r.rbi}</td>
-                                                                            <td className="py-2 px-3">{r.sb}</td><td className="py-2 px-3">{r.bb}</td><td className="py-2 px-3 text-red-600">{r.k}</td>
+                                                                            <td className="py-2 px-3">{r.pa}</td>
+                                                                            <td className="py-2 px-3">{r.ab}</td>
+                                                                            <td className="py-2 px-3">{r.r}</td>
+                                                                            <td className="py-2 px-3 font-bold bg-yellow-50/30">{r.h}</td>
+                                                                            <td className="py-2 px-3">{r.d2}</td>
+                                                                            <td className="py-2 px-3">{r.d3}</td>
+                                                                            <td className="py-2 px-3 font-bold bg-red-50/30">{r.hr}</td>
+                                                                            <td className="py-2 px-3 font-bold text-blue-700">{r.rbi}</td>
+                                                                            <td className="py-2 px-3">{r.sb}</td>
+                                                                            <td className="py-2 px-3">{r.bb}</td>
+                                                                            <td className="py-2 px-3 text-red-600">{r.k}</td>
                                                                         </tr>
                                                                     );
                                                                 })
@@ -1474,7 +1562,19 @@ export default function Home() {
                                                 <div className="overflow-x-auto border border-slate-200 rounded hide-scrollbar">
                                                     <table className="w-full text-center text-xs md:text-sm whitespace-nowrap">
                                                         <thead className="bg-slate-100 text-slate-600 text-[10px] md:text-xs border-b border-slate-200">
-                                                            <tr><th className="py-2 px-3">背番号</th><th className="py-2 px-3 text-left">選手名</th><th className="py-2 px-3">登板</th><th className="py-2 px-3">イニング</th><th className="py-2 px-3">投球数</th><th className="py-2 px-3">被安打(右)</th><th className="py-2 px-3">被安打(左)</th><th className="py-2 px-3 text-blue-600">奪三振(右)</th><th className="py-2 px-3 text-blue-600">奪三振(左)</th><th className="py-2 px-3 bg-red-50">失点</th><th className="py-2 px-3 bg-red-50">自責点</th></tr>
+                                                            <tr>
+                                                                <th className="py-2 px-3">背番号</th>
+                                                                <th className="py-2 px-3 text-left">選手名</th>
+                                                                <th className="py-2 px-3">登板</th>
+                                                                <th className="py-2 px-3">イニング</th>
+                                                                <th className="py-2 px-3">投球数</th>
+                                                                <th className="py-2 px-3">被安打(右)</th>
+                                                                <th className="py-2 px-3">被安打(左)</th>
+                                                                <th className="py-2 px-3 text-blue-600">奪三振(右)</th>
+                                                                <th className="py-2 px-3 text-blue-600">奪三振(左)</th>
+                                                                <th className="py-2 px-3 bg-red-50">失点</th>
+                                                                <th className="py-2 px-3 bg-red-50">自責点</th>
+                                                            </tr>
                                                         </thead>
                                                         <tbody className="divide-y divide-slate-100">
                                                             {gamePitchingResults.length === 0 ? (
@@ -1486,10 +1586,15 @@ export default function Home() {
                                                                         <tr key={i} className="hover:bg-slate-50">
                                                                             <td className="py-2 px-3 font-bold text-[#0b1c3a]">{p.number || '-'}</td>
                                                                             <td className="py-2 px-3 font-bold text-left text-[#0b1c3a]">{p.name || '不明'}</td>
-                                                                            <td className="py-2 px-3">{r.appearances}</td><td className="py-2 px-3 font-bold">{r.innings_pitched}</td><td className="py-2 px-3">{r.pitch_count}</td>
-                                                                            <td className="py-2 px-3">{r.hits_allowed_right}</td><td className="py-2 px-3">{r.hits_allowed_left}</td>
-                                                                            <td className="py-2 px-3 text-blue-600">{r.strikeouts_right}</td><td className="py-2 px-3 text-blue-600">{r.strikeouts_left}</td>
-                                                                            <td className="py-2 px-3 font-bold text-red-600 bg-red-50/30">{r.runs_allowed}</td><td className="py-2 px-3 font-bold text-red-600 bg-red-50/30">{r.earned_runs}</td>
+                                                                            <td className="py-2 px-3">{r.appearances}</td>
+                                                                            <td className="py-2 px-3 font-bold">{r.innings_pitched}</td>
+                                                                            <td className="py-2 px-3">{r.pitch_count}</td>
+                                                                            <td className="py-2 px-3">{r.hits_allowed_right}</td>
+                                                                            <td className="py-2 px-3">{r.hits_allowed_left}</td>
+                                                                            <td className="py-2 px-3 text-blue-600">{r.strikeouts_right}</td>
+                                                                            <td className="py-2 px-3 text-blue-600">{r.strikeouts_left}</td>
+                                                                            <td className="py-2 px-3 font-bold text-red-600 bg-red-50/30">{r.runs_allowed}</td>
+                                                                            <td className="py-2 px-3 font-bold text-red-600 bg-red-50/30">{r.earned_runs}</td>
                                                                         </tr>
                                                                     );
                                                                 })
