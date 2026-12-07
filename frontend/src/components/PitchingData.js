@@ -1,13 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 
-export default function PitchingData({ players = [], allResults = [], pitchRecords = [], games = [], userRole = 'admin', linkedPlayerId = null, currentPlayer = null }) {
+export default function PitchingData({ players = [], allResults = [], pitchRecords = [], atBatRecords = [], games = [], userRole = 'admin', linkedPlayerId = null, currentPlayer = null }) {
     
-    // ★徹底的な選手判定
     const roleStr = String(userRole || '').trim().toLowerCase();
     const isPlayerRole = roleStr === 'player' || roleStr === '一般選手' || roleStr === '選手';
 
-    // ★新機能：3つの表示モード（現役のみ / 含む / 退団者のみ）
-    const [playersMode, setPlayersMode] = useState('active_only');
+    const [playersMode, setPlayersMode] = useState('include_retired');
 
     useEffect(() => {
         const checkSetting = () => {
@@ -19,7 +17,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     setPlayersMode(mode);
                 } else {
                     const legacy = localStorage.getItem('logistars_include_retired_stats');
-                    setPlayersMode(legacy === 'true' ? 'include_retired' : 'active_only');
+                    setPlayersMode(legacy === 'false' ? 'active_only' : 'include_retired');
                 }
             }
         };
@@ -37,7 +35,6 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         }
     };
 
-    // ★最強の現役チェック機能
     const getTodayStr = () => {
         const d = new Date();
         const y = d.getFullYear();
@@ -48,7 +45,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
 
     const checkIsActive = (playerIdStr) => {
         const p = players.find(x => String(x.id) === String(playerIdStr));
-        if (!p) return false; 
+        if (!p) return true; 
         if (p.retirementDate) {
             const rDateStr = String(p.retirementDate).substring(0, 10);
             if (rDateStr <= getTodayStr()) return false; 
@@ -56,12 +53,12 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         return true; 
     };
 
-    // ★新機能：表示モードに従って選手を含めるか判定
     const shouldIncludePlayer = (playerIdStr) => {
+        if (!playerIdStr) return false;
         const active = checkIsActive(playerIdStr);
         if (playersMode === 'active_only') return active;
         if (playersMode === 'retired_only') return !active;
-        return true; // include_retired
+        return true;
     };
 
     const [activeTab, setActiveTab] = useState(() => {
@@ -222,7 +219,6 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         return rem === 0 ? String(intPart) : `${intPart}.${rem}`;
     };
 
-    // ★修正：大元のデータから新モードに従って除外・抽出
     const filteredResults = useMemo(() => {
         const gameIds = new Set(filteredGames.map(g => String(g.id)));
         return allResults.filter(r => {
@@ -234,20 +230,20 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         });
     }, [allResults, filteredGames, players, playersMode]);
 
+    // ★ DB保存済みの pitchRecords と未同期 localLogs を統合
     const filteredLocalPitchingLogs = useMemo(() => {
         const gameIds = new Set(filteredGames.map(g => String(g.id)));
-        const finishedGames = filteredGames.filter(g => g.status === '試合終了' || g.status === 'finished' || g.score || g.my_score);
+        const finishedGames = filteredGames.filter(g => g.status === '試合終了' || g.status === 'finished' || g.score || g.my_score !== null);
         
-        const allLogs = [...pitchRecords, ...localLogs];
-        const uniqueLogsMap = new Map();
-        allLogs.forEach(log => { if (log.id) uniqueLogsMap.set(log.id, log); });
-        const combinedLogs = Array.from(uniqueLogsMap.values());
+        const dbIds = new Set((pitchRecords || []).map(p => String(p.id)));
+        const uniqueLocal = (localLogs || []).filter(log => !dbIds.has(String(log.id)));
+        const combinedLogs = [...(pitchRecords || []), ...uniqueLocal];
 
         return combinedLogs
-            .filter(log => log.type === 'pitching' || log.rawData?.pitchType || log.pitchType)
+            .filter(log => log.pitcher !== undefined || log.pitcherId !== undefined || log.type === 'pitching' || log.rawData?.pitchType || log.raw_data?.pitchType || log.pitchType)
             .map(log => {
                 let gId = getSafeId(log.game || log.gameId || log.game_id);
-                const pId = resolveId(log.pitcherId || log.playerId || log.pitcher || log.player);
+                const pId = resolveId(log.pitcher || log.pitcherId || log.playerId || log.player);
                 if (!gId || gId === 'local' || !gameIds.has(gId)) {
                     if (finishedGames.length > 0) gId = String(finishedGames[0].id);
                 }
@@ -255,62 +251,63 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             })
             .filter(log => log.resolvedGameId && gameIds.has(log.resolvedGameId))
             .map(log => {
-                const rd = log.rawData || {};
-                let rawPt = rd.pitchType || log.pitchType || '不明';
+                const rd = log.raw_data || log.rawData || {};
+                let rawPt = log.pitch_type || rd.pitchType || log.pitchType || '不明';
                 let pt = String(rawPt).trim();
                 if (pt === 'その他') pt = String(rd.pitchCustomPitch || log.pitchCustomPitch || 'その他').trim();
 
+                const innRaw = String(rd.inning || log.inning || log.inn || '1');
+                const innNum = parseInt(innRaw.replace(/[^0-9]/g, ''), 10) || 1;
+
                 return {
-                    id: `local-${log.id || Math.random()}`,
+                    id: log.id || `local-${Math.random()}`,
                     game: log.resolvedGameId,
                     pitcher: log.resolvedPitcherId,
                     result: String(log.shortResult || log.result || rd.pitchResult || rd.outType || ''),
                     direction: String(log.direction || rd.pitchDirection || rd.batDirection || ''),
-                    runner_state: String(rd.runnerState || log.runnerState || log.runner || 'ランナーなし'),
-                    outs: String(rd.outs || log.outs || '0アウト'),
+                    runner_state: String(log.runner_state || rd.runnerState || log.runnerState || log.runner || 'ランナーなし'),
+                    outs: String(log.outs || rd.outs || '0アウト'),
                     pitch_type: pt,
-                    velocity: getNum(rd, 'pitchSpeed') || getNum(log, 'velocity', 'speed') || 0,
-                    balls: getNum(rd, 'balls') || getNum(log, 'balls') || 0,
-                    strikes: getNum(rd, 'strikes') || getNum(log, 'strikes') || 0,
+                    velocity: getNum(rd, 'pitchSpeed', 'velocity', 'speed') || getNum(log, 'velocity', 'speed') || 0,
+                    balls: getNum(log, 'balls', 'b') || getNum(rd, 'balls') || 0,
+                    strikes: getNum(log, 'strikes', 's') || getNum(rd, 'strikes') || 0,
                     runs: getNum(log, 'runs', 'r') || getNum(rd, 'runs', 'r') || 0,
-                    earned_runs: getNum(log, 'earnedRuns', 'er', 'earned_runs') || getNum(rd, 'earnedRuns', 'er') || 0,
-                    inning: getNum(rd, 'inning') || getNum(log, 'inning', 'inn') || 1
+                    earned_runs: getNum(log, 'earned_runs', 'earnedRuns', 'er') || getNum(rd, 'earnedRuns', 'er') || 0,
+                    inning: innNum,
+                    batterHand: String(log.batter_hand || rd.batterHand || log.batterHand || '')
                 };
             })
-            .filter(log => {
-                return shouldIncludePlayer(log.pitcher);
-            });
+            .filter(log => shouldIncludePlayer(log.pitcher));
     }, [localLogs, pitchRecords, filteredGames, players, playersMode]);
 
     const isRealPitches = filteredLocalPitchingLogs.length > 0;
 
+    // ★ Excel取込データ ＋ スマホ入力データ（filteredLocalPitchingLogs）を合算
     const baseStats = useMemo(() => {
         const agg = {};
+        const createEmpty = (pId) => ({
+            playerId: pId, games: 0, starts: 0, cg: 0, sho: 0, wins: 0, losses: 0, saves: 0, holds: 0,
+            outs: 0, bf: 0, ab: 0, hits: 0, hr: 0, walks: 0, hbp: 0, strikeouts: 0, runs: 0, earnedRuns: 0, wp: 0, qs: 0, 
+            maxVelocity: 0, sumVelocity: 0, veloCount: 0,
+            hits_right: 0, hits_left: 0, k_right: 0, k_left: 0, bb_right: 0, bb_left: 0, ab_right: 0, ab_left: 0,
+            uniqueGames: new Set(), pitchCount: 0
+        });
         
         players.forEach(p => {
             if (p.position && p.position.includes('投手')) {
                 const pId = String(p.id);
-                agg[pId] = {
-                    playerId: pId, games: 0, starts: 0, cg: 0, sho: 0, wins: 0, losses: 0, saves: 0, holds: 0,
-                    outs: 0, bf: 0, ab: 0, hits: 0, hr: 0, walks: 0, hbp: 0, strikeouts: 0, runs: 0, earnedRuns: 0, wp: 0, qs: 0, 
-                    maxVelocity: 0, sumVelocity: 0, veloCount: 0,
-                    hits_right: 0, hits_left: 0, k_right: 0, k_left: 0, bb_right: 0, bb_left: 0, ab_right: 0, ab_left: 0,
-                    uniqueGames: new Set(), pitchCount: 0
-                };
+                agg[pId] = createEmpty(pId);
             }
         });
 
         filteredResults.forEach(r => {
             const pId = resolveId(r.player || r.pitcher);
             if (!pId) return;
-
-            if (!agg[pId]) {
-                agg[pId] = { playerId: pId, games: 0, starts: 0, cg: 0, sho: 0, wins: 0, losses: 0, saves: 0, holds: 0, outs: 0, bf: 0, ab: 0, hits: 0, hr: 0, walks: 0, hbp: 0, strikeouts: 0, runs: 0, earnedRuns: 0, wp: 0, qs: 0, maxVelocity: 0, sumVelocity: 0, veloCount: 0, hits_right: 0, hits_left: 0, k_right: 0, k_left: 0, bb_right: 0, bb_left: 0, ab_right: 0, ab_left: 0, uniqueGames: new Set(), pitchCount: 0 };
-            }
+            if (!agg[pId]) agg[pId] = createEmpty(pId);
             
             const stat = agg[pId];
             const gId = getSafeId(r.game);
-            if (gId) { stat.uniqueGames.add(gId); }
+            if (gId) stat.uniqueGames.add(gId);
             
             stat.outs += ipToOuts(r.innings_pitched || r.ip);
             stat.pitchCount += getNum(r, 'pitch_count', 'pitchCount', '投球数');
@@ -348,9 +345,69 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             if (stat.starts > 0 && ipToOuts(r.innings_pitched || r.ip) >= 18 && getNum(r, 'earned_runs', 'er') <= 3) stat.qs += 1;
         });
 
+        filteredLocalPitchingLogs.forEach(p => {
+            const pId = p.pitcher;
+            if (!pId) return;
+            if (!agg[pId]) agg[pId] = createEmpty(pId);
+
+            const stat = agg[pId];
+            if (p.game) stat.uniqueGames.add(String(p.game));
+            stat.pitchCount += 1;
+
+            if (p.velocity > 0) {
+                if (p.velocity > stat.maxVelocity) stat.maxVelocity = p.velocity;
+                stat.sumVelocity += p.velocity;
+                stat.veloCount += 1;
+            }
+
+            const res = String(p.result || '');
+            if (!res || res === '-') return;
+
+            const isRight = p.batterHand === '右';
+            const isLeft = p.batterHand === '左';
+
+            const isAtBatEnd = ['三振', '安打', '二塁打', '三塁打', '本塁打', 'ヒット', 'ゴロ', 'フライ', 'ライナー', '四球', '死球', '犠打', '犠飛', '併殺', '失策', 'アウト'].some(v => res.includes(v));
+            if (isAtBatEnd) stat.bf += 1;
+
+            if (['三振', '空振り三振', '見逃し三振'].some(v => res.includes(v))) {
+                stat.strikeouts += 1;
+                stat.outs += 1;
+                stat.ab += 1;
+                if (isRight) { stat.k_right += 1; stat.ab_right += 1; }
+                if (isLeft) { stat.k_left += 1; stat.ab_left += 1; }
+            } else if (res.includes('併殺')) {
+                stat.outs += 2;
+                stat.ab += 1;
+                if (isRight) stat.ab_right += 1;
+                if (isLeft) stat.ab_left += 1;
+            } else if (['ゴロ', 'フライ', 'ライナー', '犠打', '犠飛', 'アウト'].some(v => res.includes(v)) && !res.includes('ファウル')) {
+                stat.outs += 1;
+                if (!res.includes('犠')) {
+                    stat.ab += 1;
+                    if (isRight) stat.ab_right += 1;
+                    if (isLeft) stat.ab_left += 1;
+                }
+            } else if (['安打', '二塁打', '三塁打', '本塁打', 'ヒット'].some(v => res.includes(v))) {
+                stat.hits += 1;
+                stat.ab += 1;
+                if (isRight) { stat.hits_right += 1; stat.ab_right += 1; }
+                if (isLeft) { stat.hits_left += 1; stat.ab_left += 1; }
+                if (res.includes('本塁打') || res.includes('ホームラン')) stat.hr += 1;
+            } else if (['四球', '敬遠'].some(v => res.includes(v))) {
+                stat.walks += 1;
+                if (isRight) stat.bb_right += 1;
+                if (isLeft) stat.bb_left += 1;
+            } else if (res.includes('死球')) {
+                stat.hbp += 1;
+            }
+
+            stat.runs += p.runs || 0;
+            stat.earnedRuns += p.earned_runs || 0;
+        });
+
         Object.values(agg).forEach(p => { p.games = p.uniqueGames.size; });
         return Object.values(agg);
-    }, [filteredResults, players]);
+    }, [filteredResults, filteredLocalPitchingLogs, players]);
 
     const teamTotal = useMemo(() => {
         const total = baseStats.reduce((acc, curr) => {
@@ -362,9 +419,10 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         
         const allUniqueGames = new Set();
         filteredResults.forEach(r => { if(r.game) allUniqueGames.add(getSafeId(r.game)); });
+        filteredLocalPitchingLogs.forEach(p => { if(p.game) allUniqueGames.add(getSafeId(p.game)); });
         total.games = allUniqueGames.size;
         return total;
-    }, [baseStats, filteredResults]);
+    }, [baseStats, filteredResults, filteredLocalPitchingLogs]);
 
     const calcEra = (er, outs) => outs > 0 ? ((er * 27) / outs).toFixed(2) : '0.00';
     const calcWhip = (h, bb, outs) => outs > 0 ? (((h + bb) * 3) / outs).toFixed(2) : '0.00';
@@ -382,7 +440,6 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
     const teamAvgVelo = teamTotal.veloCount > 0 ? (teamTotal.sumVelocity / teamTotal.veloCount).toFixed(1) : '-';
     const teamMaxVelo = teamTotal.maxVelocity > 0 ? teamTotal.maxVelocity.toFixed(1) : '-';
 
-    // ★修正：新モードに従ってフィルタリングされたベースデータから各数値を算出
     const analyzedStats = useMemo(() => {
         if (baseStats.length === 0) return [];
         
@@ -392,7 +449,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
 
                 const pObj = players.find(p => String(p.id) === String(stat.playerId));
                 const isRegisteredPitcher = pObj && pObj.position && pObj.position.includes('投手');
-                if (stat.games === 0 && stat.outs === 0 && !isRegisteredPitcher) {
+                if (stat.games === 0 && stat.outs === 0 && stat.pitchCount === 0 && !isRegisteredPitcher) {
                     return false;
                 }
 
@@ -511,7 +568,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         let k = 0, fly = 0, ground = 0, liner = 0, other = 0, total = 0, totalOuts = 0;
         targetPitchLogs.forEach(p => {
             const res = String(p.result || '');
-            const isOut = ['内野ゴロ', '内野フライ', '外野フライ', '三振', '見逃し', '空振り', '犠牲フライ', '犠牲バント', '併殺打', 'ライナー', 'エラー', '守備妨害'].some(val => res.includes(val));
+            const isOut = ['内野ゴロ', '内野フライ', '外野フライ', '三振', '見逃し', '空振り', '犠牲フライ', '犠牲バント', '併殺打', 'ライナー', 'エラー', '守備妨害', 'ゴロ', 'フライ'].some(val => res.includes(val));
             if (!isOut) return;
             total++;
             if (['三振', '見逃し', '空振り'].some(val => res.includes(val))) { k++; totalOuts++; }
@@ -524,8 +581,8 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             k, fly, ground, liner, other, total, totalOuts,
             kPct: total > 0 ? ((k / total) * 100).toFixed(1) + '%' : '0.0%',
             flyPct: total > 0 ? ((fly / total) * 100).toFixed(1) + '%' : '0.0%',
-            groundPct: total > 0 ? ((ground / total) * 100).toFixed(1) : '0.0%',
-            linerPct: total > 0 ? ((liner / total) * 100).toFixed(1) : '0.0%'
+            groundPct: total > 0 ? ((ground / total) * 100).toFixed(1) + '%' : '0.0%',
+            linerPct: total > 0 ? ((liner / total) * 100).toFixed(1) + '%' : '0.0%'
         };
     }, [targetPitchLogs]);
 
@@ -643,10 +700,16 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         }));
     }, [targetPitchLogs]);
 
+    // ★ 試合別投球成績もExcel取込＋スマホ入力を合算
     const gameLogs = useMemo(() => {
         const logs = {};
         let resultsForLog = filteredResults || [];
-        if (activeTab === 'individual' && selectedPlayerId) resultsForLog = resultsForLog.filter(r => resolveId(r.player || r.pitcher) === String(selectedPlayerId));
+        let pitchForLog = filteredLocalPitchingLogs || [];
+
+        if (activeTab === 'individual' && selectedPlayerId) {
+            resultsForLog = resultsForLog.filter(r => resolveId(r.player || r.pitcher) === String(selectedPlayerId));
+            pitchForLog = pitchForLog.filter(p => p.pitcher === String(selectedPlayerId));
+        }
 
         resultsForLog.forEach(r => {
             const gameObj = filteredGames.find(g => String(g.id) === getSafeId(r.game));
@@ -663,8 +726,25 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             logs[date].hr += getNum(r, 'home_runs_allowed', 'hr');
         });
 
+        pitchForLog.forEach(p => {
+            const gameObj = filteredGames.find(g => String(g.id) === getSafeId(p.game));
+            if (!gameObj) return;
+            const date = gameObj.date;
+            if (!logs[date]) logs[date] = { date, opponent: gameObj.opponent, role: '登板', ipOuts: 0, hits: 0, runs: 0, er: 0, walks: 0, k: 0, hr: 0 };
+            const res = String(p.result || '');
+            if (['三振', '空振り三振', '見逃し三振'].some(v => res.includes(v))) { logs[date].k += 1; logs[date].ipOuts += 1; }
+            else if (res.includes('併殺')) { logs[date].ipOuts += 2; }
+            else if (['ゴロ', 'フライ', 'ライナー', '犠打', '犠飛', 'アウト'].some(v => res.includes(v)) && !res.includes('ファウル')) { logs[date].ipOuts += 1; }
+            else if (['安打', '二塁打', '三塁打', '本塁打', 'ヒット'].some(v => res.includes(v))) {
+                logs[date].hits += 1;
+                if (res.includes('本塁打') || res.includes('ホームラン')) logs[date].hr += 1;
+            } else if (['四球', '敬遠'].some(v => res.includes(v))) { logs[date].walks += 1; }
+            logs[date].runs += p.runs || 0;
+            logs[date].er += p.earned_runs || 0;
+        });
+
         return Object.values(logs).map(l => ({...l, ip: outsToIp(l.ipOuts), era: calcEra(l.er, l.ipOuts), whip: calcWhip(l.hits, l.walks, l.ipOuts)})).sort((a, b) => new Date(b.date) - new Date(a.date)); 
-    }, [filteredResults, filteredGames, activeTab, selectedPlayerId]);
+    }, [filteredResults, filteredLocalPitchingLogs, filteredGames, activeTab, selectedPlayerId]);
 
     const monthlyStats = useMemo(() => {
         const months = {};
@@ -678,6 +758,19 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             const g = filteredGames.find(game => String(game.id) === getSafeId(r.game));
             if(g && g.date) addStats(g.date, getNum(r,'earned_runs','er'), ipToOuts(r.innings_pitched||r.ip), getNum(r,'hits_allowed','h')+getNum(r,'hits_allowed_right')+getNum(r,'hits_allowed_left'), getNum(r,'walks_allowed','bb')+getNum(r,'walks_allowed_right')+getNum(r,'walks_allowed_left'));
         });
+
+        filteredLocalPitchingLogs.forEach(p => {
+            const g = filteredGames.find(game => String(game.id) === getSafeId(p.game));
+            if (!g || !g.date) return;
+            const res = String(p.result || '');
+            let outs = 0, hits = 0, walks = 0;
+            if (['三振', '空振り三振', '見逃し三振'].some(v => res.includes(v))) outs = 1;
+            else if (res.includes('併殺')) outs = 2;
+            else if (['ゴロ', 'フライ', 'ライナー', '犠打', '犠飛', 'アウト'].some(v => res.includes(v)) && !res.includes('ファウル')) outs = 1;
+            else if (['安打', '二塁打', '三塁打', '本塁打', 'ヒット'].some(v => res.includes(v))) hits = 1;
+            else if (['四球', '敬遠'].some(v => res.includes(v))) walks = 1;
+            addStats(g.date, p.earned_runs || 0, outs, hits, walks);
+        });
         
         return Object.values(months).sort((a, b) => {
             const seasonStartMonth = typeof window !== 'undefined' ? parseInt(localStorage.getItem('logistars_season_start_month') || '4', 10) : 4;
@@ -685,7 +778,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             const bm = b.month >= seasonStartMonth ? b.month - 12 : b.month;
             return am - bm;
         });
-    }, [filteredResults, filteredGames]);
+    }, [filteredResults, filteredLocalPitchingLogs, filteredGames]);
 
     const scrollToSection = (id) => {
         setActiveSubTab(id);
@@ -813,7 +906,6 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 )}
             </div>
 
-            {/* ★新機能：右上の表示対象ドロップダウン */}
             {!isPlayerRole && (
                 <div className="flex items-center md:ml-2 md:border-l md:border-white/20 md:pl-4">
                     <span className="text-[10px] text-blue-200 mr-2 font-bold whitespace-nowrap">表示対象:</span>
@@ -839,7 +931,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="bg-white p-6 border border-slate-200 shadow-sm flex flex-col lg:flex-row gap-6 rounded-lg">
                     <div className="flex-1">
                         <h3 className="text-xs font-bold text-[#0b1c3a] mb-6 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            投手成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('スコアボード取込データ')}
+                            投手成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('全入力統合')}
                         </h3>
                         
                         <div className="grid grid-cols-3 md:grid-cols-6 gap-y-6 gap-x-2 text-center border-b border-dashed border-slate-300 pb-4 mb-4">
@@ -867,7 +959,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     </div>
                     
                     <div className="lg:w-2/5 border-t lg:border-t-0 lg:border-l border-dashed border-slate-300 pt-4 lg:pt-0 lg:pl-6 flex flex-col justify-center">
-                        <h3 className="text-[11px] font-bold text-[#0c4a34] mb-2 text-center">月別投球成績推移 {sourceLabel('Excelデータ')}</h3>
+                        <h3 className="text-[11px] font-bold text-[#0c4a34] mb-2 text-center">月別投球成績推移 {sourceLabel('全入力統合')}</h3>
                         <div className="flex-1 mt-2">
                             <MonthlyChart data={monthlyStats} />
                         </div>
@@ -927,7 +1019,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
 
                     <div className="bg-white p-4 border border-slate-200 shadow-sm flex flex-col items-center rounded-lg relative">
                         <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 self-start flex items-center">
-                            左右打者別成績 {sourceLabel('Excelデータ')}
+                            左右打者別成績 {sourceLabel('全入力統合')}
                         </h3>
                         <table className="w-full text-[10px] text-center whitespace-nowrap">
                             <thead className="border-b border-slate-200 text-slate-400"><tr><th className="text-left py-1"></th><th>対右打者</th><th>対左打者</th></tr></thead>
@@ -943,7 +1035,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div id="section-gameLogs" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg lg:col-span-2">
                         <h3 className="text-[10px] font-bold text-slate-600 border-l-4 border-[#0c4a34] pl-2 mb-2 flex items-center">
-                            試合別投球成績 {sourceLabel('Excelデータ')}
+                            試合別投球成績 {sourceLabel('全入力統合')}
                         </h3>
                         {gameLogs.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['日付', '対戦相手', '先/援', '投球回', '防御率', '被安打', '奪三振']}>
@@ -988,7 +1080,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="bg-white p-6 border border-slate-200 shadow-sm rounded-lg">
                     <div className="flex justify-between items-center mb-6">
                         <div>
-                            <h2 className="text-base font-bold text-[#0b1c3a] flex items-center">投手ランキング <span className="text-[10px] text-slate-500 font-normal ml-2">({periodLabel})</span> {sourceLabel('Excelデータ')}</h2>
+                            <h2 className="text-base font-bold text-[#0b1c3a] flex items-center">投手ランキング <span className="text-[10px] text-slate-500 font-normal ml-2">({periodLabel})</span> {sourceLabel('全入力統合')}</h2>
                             <p className="text-[10px] text-slate-400 mt-1">投手の各種成績をランキングで表示します</p>
                         </div>
                         <select className="text-[10px] border border-slate-300 rounded px-2 py-1 outline-none text-slate-600 bg-white">
@@ -1071,7 +1163,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         </div>
                     </div>
                     <div className="flex-1 bg-white text-slate-800 rounded-lg p-6 shadow-inner z-10">
-                        <h3 className="text-[11px] font-bold text-[#0c4a34] border-l-4 border-[#0c4a34] pl-2 mb-4 flex items-center">個人成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('Excelデータ')}</h3>
+                        <h3 className="text-[11px] font-bold text-[#0c4a34] border-l-4 border-[#0c4a34] pl-2 mb-4 flex items-center">個人成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('全入力統合')}</h3>
                         <div className="grid grid-cols-4 md:grid-cols-8 gap-y-6 gap-x-2 text-center border-b border-dashed border-slate-200 pb-4 mb-4">
                             <div><span className="text-[10px] text-slate-400 block mb-1">登板</span><span className="text-xl font-black text-[#0b1c3a]">{pStat.games}</span></div>
                             <div><span className="text-[10px] text-slate-400 block mb-1">先発</span><span className="text-xl font-black text-[#0b1c3a]">{pStat.starts}</span></div>
@@ -1107,7 +1199,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-6">
                     <div id="section-gameLogs" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg lg:col-span-2">
                         <h3 className="text-[10px] font-bold text-slate-600 border-l-4 border-[#0c4a34] pl-2 mb-2 flex items-center">
-                            試合別投球成績 {sourceLabel('Excelデータ')}
+                            試合別投球成績 {sourceLabel('全入力統合')}
                         </h3>
                         {gameLogs.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['日付', '対戦相手', '先/援', '投球回', '防御率', '被安打', '奪三振']}>

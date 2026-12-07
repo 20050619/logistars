@@ -5,6 +5,8 @@ export default function Dashboard() {
     const [games, setGames] = useState([]);
     const [battingData, setBattingData] = useState([]);
     const [pitchingData, setPitchingData] = useState([]);
+    const [atBatData, setAtBatData] = useState([]);
+    const [pitchData, setPitchData] = useState([]);
     const [players, setPlayers] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
 
@@ -19,8 +21,7 @@ export default function Dashboard() {
     const roleStr = String(userRole || '').trim().toLowerCase();
     const isPlayerRole = roleStr === 'player' || roleStr === '一般選手' || roleStr === '選手';
 
-    // ★ 新機能：3つの表示モード（現役のみ / 含む / 退団者のみ）
-    const [playersMode, setPlayersMode] = useState('active_only');
+    const [playersMode, setPlayersMode] = useState('include_retired');
 
     useEffect(() => {
         const checkSetting = () => {
@@ -31,9 +32,8 @@ export default function Dashboard() {
                 if (mode) {
                     setPlayersMode(mode);
                 } else {
-                    // 古い設定からの互換性維持
                     const legacy = localStorage.getItem('logistars_include_retired_stats');
-                    setPlayersMode(legacy === 'true' ? 'include_retired' : 'active_only');
+                    setPlayersMode(legacy === 'false' ? 'active_only' : 'include_retired');
                 }
             }
         };
@@ -59,9 +59,28 @@ export default function Dashboard() {
         return `${y}-${m}-${day}`;
     };
 
+    const resolvePlayerId = (val) => {
+        if (val === null || val === undefined || val === '') return '';
+        if (typeof val === 'object') {
+            if (val.id !== undefined && val.id !== null) return String(val.id).trim();
+            if (val.playerId !== undefined && val.playerId !== null) return String(val.playerId).trim();
+            if (val.name) val = val.name;
+        }
+        const str = String(val).replace(/[\s\u3000]+/g, '').trim();
+        let found = players.find(p => String(p.id).trim() === str);
+        if (found) return String(found.id).trim();
+        const numMatch = str.match(/#(\d+)/);
+        if (numMatch) {
+            found = players.find(p => String(p.number).trim() === numMatch[1]);
+            if (found) return String(found.id).trim();
+        }
+        found = players.find(p => p.name && str.includes(p.name.replace(/[\s\u3000]+/g, '')));
+        return found ? String(found.id).trim() : str;
+    };
+
     const checkIsActive = (playerIdStr) => {
-        const p = players.find(x => String(x.id) === String(playerIdStr));
-        if (!p) return false; 
+        const p = players.find(x => String(x.id).trim() === String(playerIdStr).trim());
+        if (!p) return true; 
         if (p.retirementDate) {
             const rDateStr = String(p.retirementDate).substring(0, 10);
             if (rDateStr <= getTodayStr()) return false; 
@@ -69,37 +88,36 @@ export default function Dashboard() {
         return true; 
     };
 
-    // ★ 新機能：表示モードに従って選手を含めるか判定する関数
     const shouldIncludePlayer = (playerIdStr) => {
+        if (!playerIdStr) return false;
         const active = checkIsActive(playerIdStr);
         if (playersMode === 'active_only') return active;
         if (playersMode === 'retired_only') return !active;
-        return true; // include_retired
-    };
-
-    const resolveId = (val) => {
-        if (val === null || val === undefined) return '';
-        if (typeof val === 'object') return String(val.id || val.playerId || val.name || '').trim();
-        return String(val).trim();
+        return true;
     };
 
     useEffect(() => {
         const fetchData = async () => {
+            const base = process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api';
             try {
-                const [resGames, resBat, resPit, resPlayers] = await Promise.all([
-                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/games/`),
-                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/excel-batting/`),
-                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/excel-pitching/`),
-                    fetch(`${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}/players/`)
+                const [resGames, resBat, resPit, resPlayers, resAb, resPitch] = await Promise.all([
+                    fetch(`${base}/games/`),
+                    fetch(`${base}/excel-batting/`),
+                    fetch(`${base}/excel-pitching/`),
+                    fetch(`${base}/players/`),
+                    fetch(`${base}/at-bats/`).catch(() => ({ ok: false })),
+                    fetch(`${base}/pitches/`).catch(() => ({ ok: false }))
                 ]);
 
-                if (resGames.ok && resBat.ok && resPit.ok && resPlayers.ok) {
+                if (resGames.ok) {
                     const gData = await resGames.json();
                     setGames(gData.sort((a, b) => new Date(b.date) - new Date(a.date)));
-                    setBattingData(await resBat.json());
-                    setPitchingData(await resPit.json());
-                    setPlayers(await resPlayers.json());
                 }
+                if (resBat.ok) setBattingData(await resBat.json());
+                if (resPit.ok) setPitchingData(await resPit.json());
+                if (resPlayers.ok) setPlayers(await resPlayers.json());
+                if (resAb && resAb.ok) setAtBatData(await resAb.json());
+                if (resPitch && resPitch.ok) setPitchData(await resPitch.json());
             } catch (error) {
                 console.error("データ取得エラー:", error);
             } finally {
@@ -190,10 +208,17 @@ export default function Dashboard() {
     const winRate = (wins + losses) > 0 ? (wins / (wins + losses)).toFixed(3).replace(/^0\./, '.') : '.000';
     const runsPerGame = totalG > 0 ? (totalRuns / totalG).toFixed(2) : '0.00';
     const allowedPerGame = totalG > 0 ? (totalRunsAllowed / totalG).toFixed(2) : '0.00';
-    // ★修正：打撃データをフィルターし、選手ごとの合計を算出する
+
+    // ★打撃データ集計（Excel取込 ＋ スマホ入力 at-bats を統合）
     const tBatting = battingData.filter(r => {
         if (!targetGameIds.has(String(r.game || r.game_id))) return false;
-        const pId = resolveId(r.player || r.batter);
+        const pId = resolvePlayerId(r.player || r.batter);
+        return shouldIncludePlayer(pId);
+    });
+
+    const tAtBats = atBatData.filter(ab => {
+        if (!targetGameIds.has(String(ab.game || ab.game_id))) return false;
+        const pId = resolvePlayerId(ab.batter || ab.player);
         return shouldIncludePlayer(pId);
     });
 
@@ -201,23 +226,52 @@ export default function Dashboard() {
     let tAB=0, tH=0, tBB=0, tHBP=0, tD2=0, tD3=0, tHR=0, tSB=0, tCS=0, tSO_bat=0, tSacB=0, tSacF=0, tErrors=0, tGO=0, tFO=0;
 
     tBatting.forEach(b => {
-        const pId = resolveId(b.player || b.batter);
+        const pId = resolvePlayerId(b.player || b.batter);
         if (!playerBatStats[pId]) playerBatStats[pId] = { id: pId, ab: 0, h: 0, hr: 0 };
         
-        const ab = b.at_bats || 0;
-        const h = b.hits || 0;
-        const hr = b.home_runs || 0;
+        const ab = Number(b.at_bats || 0);
+        const h = Number(b.hits || 0);
+        const hr = Number(b.home_runs || 0);
         
         playerBatStats[pId].ab += ab;
         playerBatStats[pId].h += h;
         playerBatStats[pId].hr += hr;
 
-        tAB += ab; tH += h; tBB += (b.walks || 0); tHBP += (b.hit_by_pitch || 0);
-        tD2 += (b.doubles || 0); tD3 += (b.triples || 0); tHR += hr;
-        tSB += (b.steals || 0); tCS += (b.caught_stealing || 0);
-        tSO_bat += (b.strikeouts || 0); tSacB += (b.sacrifice_bunts || 0);
-        tSacF += (b.sacrifice_flies || 0); tErrors += (b.errors || 0);
-        tGO += (b.ground_outs || 0); tFO += (b.fly_outs || 0);
+        tAB += ab; tH += h; tBB += Number(b.walks || 0); tHBP += Number(b.hit_by_pitch || 0);
+        tD2 += Number(b.doubles || 0); tD3 += Number(b.triples || 0); tHR += hr;
+        tSB += Number(b.steals || 0); tCS += Number(b.caught_stealing || 0);
+        tSO_bat += Number(b.strikeouts || 0); tSacB += Number(b.sacrifice_bunts || 0);
+        tSacF += Number(b.sacrifice_flies || 0); tErrors += Number(b.errors || 0);
+        tGO += Number(b.ground_outs || 0); tFO += Number(b.fly_outs || 0);
+    });
+
+    tAtBats.forEach(ab => {
+        const pId = resolvePlayerId(ab.batter || ab.player);
+        if (!pId) return;
+        if (!playerBatStats[pId]) playerBatStats[pId] = { id: pId, ab: 0, h: 0, hr: 0 };
+        const res = String(ab.result || '');
+        if (!res || res === '-') return;
+
+        if (['四球', '敬遠'].some(v => res.includes(v))) { tBB += 1; }
+        else if (res.includes('死球')) { tHBP += 1; }
+        else if (res.includes('犠打') || res.includes('バント')) { tSacB += 1; }
+        else if (res.includes('犠飛')) { tSacF += 1; }
+        else {
+            tAB += 1;
+            playerBatStats[pId].ab += 1;
+            if (['安打', '二塁打', '三塁打', '本塁打', 'ヒット'].some(v => res.includes(v))) {
+                tH += 1;
+                playerBatStats[pId].h += 1;
+                if (res.includes('二塁打') || res.includes('ツーベース')) tD2 += 1;
+                if (res.includes('三塁打') || res.includes('スリーベース')) tD3 += 1;
+                if (res.includes('本塁打') || res.includes('ホームラン')) { tHR += 1; playerBatStats[pId].hr += 1; }
+            } else {
+                if (['三振', '空振り', '見逃し'].some(v => res.includes(v))) tSO_bat += 1;
+                else if (res.includes('ゴロ')) tGO += 1;
+                else if (res.includes('フライ') || res.includes('ライナー')) tFO += 1;
+            }
+        }
+        if (res.includes('失策') || res.includes('エラー')) tErrors += 1;
     });
 
     const tAVG = tAB > 0 ? (tH / tAB).toFixed(3).replace(/^0\./, '.') : '.000';
@@ -226,10 +280,16 @@ export default function Dashboard() {
     const tOPS = (parseFloat(tOBP) + parseFloat(tSLG)).toFixed(3).replace(/^0\./, '.');
     const tSBPct = (tSB + tCS) > 0 ? ((tSB / (tSB + tCS)) * 100).toFixed(1) + '%' : '-';
 
-    // ★修正：投手データをフィルターし、選手ごとの合計を算出する
+    // ★投手データ集計（Excel取込 ＋ スマホ入力 pitches を統合）
     const tPitching = pitchingData.filter(r => {
         if (!targetGameIds.has(String(r.game || r.game_id))) return false;
-        const pId = resolveId(r.player || r.pitcher);
+        const pId = resolvePlayerId(r.player || r.pitcher);
+        return shouldIncludePlayer(pId);
+    });
+
+    const tPitches = pitchData.filter(p => {
+        if (!targetGameIds.has(String(p.game || p.game_id))) return false;
+        const pId = resolvePlayerId(p.pitcher || p.player);
         return shouldIncludePlayer(pId);
     });
 
@@ -237,23 +297,46 @@ export default function Dashboard() {
     let pOuts=0, pER=0, pSO=0, pHits=0, pBBs=0, pBF=0, pCG=0, pSHO=0;
 
     tPitching.forEach(p => {
-        const pId = resolveId(p.player || p.pitcher);
+        const pId = resolvePlayerId(p.player || p.pitcher);
         if (!playerPitStats[pId]) playerPitStats[pId] = { id: pId, ipOuts: 0, er: 0 };
         
         const ip = Number(p.innings_pitched || p.ip || 0);
         const outs = Math.floor(ip) * 3 + Math.round((ip % 1) * 10);
-        const er = p.earned_runs || 0;
+        const er = Number(p.earned_runs || 0);
         
         playerPitStats[pId].ipOuts += outs;
         playerPitStats[pId].er += er;
 
         pOuts += outs; pER += er;
-        pSO += (p.strikeouts_right || 0) + (p.strikeouts_left || 0) + (p.strikeouts || 0);
-        pHits += (p.hits_allowed_right || 0) + (p.hits_allowed_left || 0) + (p.hits_allowed || 0);
-        pBBs += (p.walks_allowed_right || 0) + (p.walks_allowed_left || 0) + (p.walks_allowed || 0);
-        pBF += (p.batters_faced || 0);
-        pCG += (p.complete_games || 0);
-        pSHO += (p.shutouts || 0);
+        pSO += Number(p.strikeouts_right || 0) + Number(p.strikeouts_left || 0) + Number(p.strikeouts || 0);
+        pHits += Number(p.hits_allowed_right || 0) + Number(p.hits_allowed_left || 0) + Number(p.hits_allowed || 0);
+        pBBs += Number(p.walks_allowed_right || 0) + Number(p.walks_allowed_left || 0) + Number(p.walks_allowed || 0);
+        pBF += Number(p.batters_faced || 0);
+        pCG += Number(p.complete_games || 0);
+        pSHO += Number(p.shutouts || 0);
+    });
+
+    tPitches.forEach(p => {
+        const pId = resolvePlayerId(p.pitcher || p.player);
+        if (!pId) return;
+        if (!playerPitStats[pId]) playerPitStats[pId] = { id: pId, ipOuts: 0, er: 0 };
+        const res = String(p.result || '');
+        if (!res) return;
+
+        const isAtBatEnd = ['三振', '安打', '二塁打', '三塁打', '本塁打', 'ヒット', 'ゴロ', 'フライ', 'ライナー', '四球', '死球', '犠打', '犠飛', '併殺', '失策', 'アウト'].some(v => res.includes(v));
+        if (isAtBatEnd) pBF += 1;
+
+        if (['三振', '空振り三振', '見逃し三振'].some(v => res.includes(v))) {
+            pSO += 1; pOuts += 1; playerPitStats[pId].ipOuts += 1;
+        } else if (res.includes('併殺')) {
+            pOuts += 2; playerPitStats[pId].ipOuts += 2;
+        } else if (['ゴロ', 'フライ', 'ライナー', '犠打', '犠飛', 'アウト'].some(v => res.includes(v)) && !res.includes('ファウル')) {
+            pOuts += 1; playerPitStats[pId].ipOuts += 1;
+        } else if (['安打', '二塁打', '三塁打', '本塁打', 'ヒット'].some(v => res.includes(v))) {
+            pHits += 1;
+        } else if (['四球', '敬遠'].some(v => res.includes(v))) {
+            pBBs += 1;
+        }
     });
 
     const tERA = pOuts > 0 ? ((pER * 27) / pOuts).toFixed(2) : '0.00';
@@ -262,9 +345,8 @@ export default function Dashboard() {
     const bbPer9 = pOuts > 0 ? ((pBBs * 27) / pOuts).toFixed(2) : '0.00';
     const tBAA = (pBF - pBBs) > 0 ? (pHits / (pBF - pBBs)).toFixed(3).replace(/^0\./, '.') : '.000';
 
-    const getPlayerName = (id) => players.find(p => String(p.id) === String(id))?.name || '不明';
+    const getPlayerName = (id) => players.find(p => String(p.id).trim() === String(id).trim())?.name || '不明';
     
-    // ★修正：ランキングを「シーズン合算成績」にし、退団マークを付与する
     const avgRanking = Object.values(playerBatStats)
         .filter(b => b.ab >= Math.max(1, Math.floor(totalG * 1.5))) 
         .map(b => {
@@ -320,8 +402,8 @@ export default function Dashboard() {
     const errByPos = { '投': 0, '捕': 0, '一': 0, '二': 0, '三': 0, '遊': 0, '左': 0, '中': 0, '右': 0 };
     tBatting.forEach(b => {
         if (b.errors > 0) {
-            const pId = resolveId(b.player || b.batter);
-            const p = players.find(x => String(x.id) === pId);
+            const pId = resolvePlayerId(b.player || b.batter);
+            const p = players.find(x => String(x.id).trim() === pId);
             if (p && p.position) {
                 const pos = p.position.charAt(0);
                 if (errByPos[pos] !== undefined) errByPos[pos] += b.errors;
@@ -403,7 +485,6 @@ export default function Dashboard() {
                         )}
                     </div>
 
-                    {/* ★ 新機能：即座に切り替えられる分析対象ドロップダウン */}
                     {!isPlayerRole && (
                         <div className="flex items-center ml-2 border-l border-white/20 pl-4">
                             <span className="text-[10px] text-cyan-200 mr-2 font-bold whitespace-nowrap">表示対象:</span>
