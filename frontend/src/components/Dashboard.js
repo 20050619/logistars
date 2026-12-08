@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, BarChart, Cell } from 'recharts';
 
-export default function Dashboard() {
+export default function Dashboard({ teamId = null }) {
     const [games, setGames] = useState([]);
     const [battingData, setBattingData] = useState([]);
     const [pitchingData, setPitchingData] = useState([]);
@@ -98,15 +98,19 @@ export default function Dashboard() {
 
     useEffect(() => {
         const fetchData = async () => {
+            setIsLoading(true);
             const base = process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api';
+            const activeTeamId = teamId || (typeof window !== 'undefined' ? localStorage.getItem('logistars_team_id') : null);
+            const query = activeTeamId ? `?team=${activeTeamId}` : '';
+
             try {
                 const [resGames, resBat, resPit, resPlayers, resAb, resPitch] = await Promise.all([
-                    fetch(`${base}/games/`),
-                    fetch(`${base}/excel-batting/`),
-                    fetch(`${base}/excel-pitching/`),
-                    fetch(`${base}/players/`),
-                    fetch(`${base}/at-bats/`).catch(() => ({ ok: false })),
-                    fetch(`${base}/pitches/`).catch(() => ({ ok: false }))
+                    fetch(`${base}/games/${query}`),
+                    fetch(`${base}/excel-batting/${query}`),
+                    fetch(`${base}/excel-pitching/${query}`),
+                    fetch(`${base}/players/${query}`),
+                    fetch(`${base}/at-bats/${query}`).catch(() => ({ ok: false })),
+                    fetch(`${base}/pitches/${query}`).catch(() => ({ ok: false }))
                 ]);
 
                 if (resGames.ok) {
@@ -125,7 +129,7 @@ export default function Dashboard() {
             }
         };
         fetchData();
-    }, []);
+    }, [teamId]);
 
     const getSeasonYear = (dateString) => {
         const seasonStartMonth = typeof window !== 'undefined' ? parseInt(localStorage.getItem('logistars_season_start_month') || '4', 10) : 4;
@@ -209,7 +213,6 @@ export default function Dashboard() {
     const runsPerGame = totalG > 0 ? (totalRuns / totalG).toFixed(2) : '0.00';
     const allowedPerGame = totalG > 0 ? (totalRunsAllowed / totalG).toFixed(2) : '0.00';
 
-    // ★打撃データ集計（Excel取込 ＋ スマホ入力 at-bats を統合）
     const tBatting = battingData.filter(r => {
         if (!targetGameIds.has(String(r.game || r.game_id))) return false;
         const pId = resolvePlayerId(r.player || r.batter);
@@ -280,7 +283,6 @@ export default function Dashboard() {
     const tOPS = (parseFloat(tOBP) + parseFloat(tSLG)).toFixed(3).replace(/^0\./, '.');
     const tSBPct = (tSB + tCS) > 0 ? ((tSB / (tSB + tCS)) * 100).toFixed(1) + '%' : '-';
 
-    // ★投手データ集計（Excel取込 ＋ スマホ入力 pitches を統合）
     const tPitching = pitchingData.filter(r => {
         if (!targetGameIds.has(String(r.game || r.game_id))) return false;
         const pId = resolvePlayerId(r.player || r.pitcher);

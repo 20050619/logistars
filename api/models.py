@@ -9,6 +9,7 @@ class Team(models.Model):
     season_end_month = models.IntegerField("年度終了月", default=3)
     season_end_day = models.IntegerField("年度終了日", default=31)
     include_retired_stats = models.BooleanField("退団者成績反映", default=False)
+    is_active = models.BooleanField("利用有効", default=True)
     created_at = models.DateTimeField("登録日時", auto_now_add=True)
 
     class Meta:
@@ -41,12 +42,13 @@ class Player(models.Model):
     def __str__(self):
         return self.name
 
-# 2.5 アプリ利用者アカウント（完全DB認証用）
+# 2.5 アプリ利用者アカウント（完全DB認証・マルチテナント対応）
 class AppUser(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='users', null=True, blank=True)
     username = models.CharField("ユーザーID", max_length=50, unique=True)
     email = models.CharField("メールアドレス", max_length=100, null=True, blank=True)
     password = models.CharField("パスワード", max_length=100)
-    role = models.CharField("権限", max_length=20, default="player") # admin, executive, player
+    role = models.CharField("権限", max_length=20, default="player")  # super_admin, admin, executive, player
     linked_player = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True)
     is_active = models.BooleanField("ログイン許可", default=True)
     must_change_password = models.BooleanField("初期パスワード変更必須", default=True)

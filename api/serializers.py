@@ -5,9 +5,22 @@ from .models import (
 )
 
 class TeamSerializer(serializers.ModelSerializer):
+    playerCount = serializers.SerializerMethodField()
+    gameCount = serializers.SerializerMethodField()
+    userCount = serializers.SerializerMethodField()
+
     class Meta: 
         model = Team
         fields = '__all__'
+
+    def get_playerCount(self, obj):
+        return obj.players.count()
+
+    def get_gameCount(self, obj):
+        return obj.games.count()
+
+    def get_userCount(self, obj):
+        return obj.users.count()
 
 class PlayerSerializer(serializers.ModelSerializer):
     retirementDate = serializers.DateField(source='retirement_date', required=False, allow_null=True)
@@ -17,6 +30,10 @@ class PlayerSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class AppUserSerializer(serializers.ModelSerializer):
+    teamId = serializers.PrimaryKeyRelatedField(
+        source='team', queryset=Team.objects.all(), required=False, allow_null=True
+    )
+    teamName = serializers.CharField(source='team.name', read_only=True)
     linkedPlayerId = serializers.PrimaryKeyRelatedField(
         source='linked_player', queryset=Player.objects.all(), required=False, allow_null=True
     )
@@ -25,7 +42,7 @@ class AppUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AppUser
-        fields = ['id', 'username', 'email', 'password', 'role', 'linkedPlayerId', 'isActive', 'mustChangePassword']
+        fields = ['id', 'teamId', 'teamName', 'username', 'email', 'password', 'role', 'linkedPlayerId', 'isActive', 'mustChangePassword']
 
 class GameSerializer(serializers.ModelSerializer):
     class Meta: 

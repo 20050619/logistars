@@ -21,10 +21,11 @@ export default function Settings({ players = [], teamId = null, includeRetiredSt
     const fetchUsers = async () => {
         setIsLoadingUsers(true);
         try {
-            const res = await fetch(`${API_BASE}/users/`);
+            const query = teamId ? `?team=${teamId}` : '';
+            const res = await fetch(`${API_BASE}/users/${query}`);
             if (res.ok) {
                 const data = await res.json();
-                setUsers(data);
+                setUsers(data.filter(u => u.role !== 'super_admin'));
             }
         } catch (err) {
             console.error('アカウント一覧の取得失敗:', err);
@@ -35,7 +36,7 @@ export default function Settings({ players = [], teamId = null, includeRetiredSt
 
     useEffect(() => {
         fetchUsers();
-    }, []);
+    }, [teamId]);
 
     const roles = {
         'admin': { label: '管理者', color: 'bg-red-100 text-red-700 border-red-200' },
@@ -74,6 +75,7 @@ export default function Settings({ players = [], teamId = null, includeRetiredSt
         }
 
         const payload = {
+            teamId: teamId,
             username: formData.username,
             email: formData.email || '',
             role: formData.role,
