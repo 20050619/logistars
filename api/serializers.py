@@ -8,6 +8,7 @@ class TeamSerializer(serializers.ModelSerializer):
     playerCount = serializers.SerializerMethodField()
     gameCount = serializers.SerializerMethodField()
     userCount = serializers.SerializerMethodField()
+    lastUpdatedAt = serializers.SerializerMethodField()
 
     class Meta: 
         model = Team
@@ -21,6 +22,39 @@ class TeamSerializer(serializers.ModelSerializer):
 
     def get_userCount(self, obj):
         return obj.users.count()
+
+    def get_lastUpdatedAt(self, obj):
+        timestamps = []
+        if obj.created_at:
+            timestamps.append(obj.created_at)
+
+        latest_user = obj.users.order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_user:
+            timestamps.append(latest_user)
+
+        latest_ab = AtBatRecord.objects.filter(game__team=obj).order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_ab:
+            timestamps.append(latest_ab)
+
+        latest_pitch = PitchRecord.objects.filter(game__team=obj).order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_pitch:
+            timestamps.append(latest_pitch)
+
+        latest_bat_excel = GameBattingResult.objects.filter(game__team=obj).order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_bat_excel:
+            timestamps.append(latest_bat_excel)
+
+        latest_pit_excel = GamePitchingResult.objects.filter(game__team=obj).order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_pit_excel:
+            timestamps.append(latest_pit_excel)
+
+        latest_phys = PhysicalRecord.objects.filter(player__team=obj).order_by('-created_at').values_list('created_at', flat=True).first()
+        if latest_phys:
+            timestamps.append(latest_phys)
+
+        if not timestamps:
+            return None
+        return max(timestamps).isoformat()
 
 class PlayerSerializer(serializers.ModelSerializer):
     retirementDate = serializers.DateField(source='retirement_date', required=False, allow_null=True)
