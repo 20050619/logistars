@@ -1397,7 +1397,7 @@ export default function Home() {
                                                     {userRole === 'admin' && (
                                                         <div className="flex gap-2 items-center w-full md:w-auto justify-end">
                                                             <button onClick={() => downloadTemplate('batting')} className="text-[10px] text-blue-600 hover:underline mr-2 flex items-center gap-1 hidden md:flex"><span>📥</span> フォーマットDL</button>
-                                                            <button onClick={() => triggerFileInput('batting')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 Excel一括取込'}</span></button>
+                                                            <button onClick={() => triggerFileInput('batting')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 CSV / Excel一括取込'}</span></button>
                                                         </div>
                                                     )}
                                                 </div>
@@ -1424,7 +1424,7 @@ export default function Home() {
                                                         </thead>
                                                         <tbody className="divide-y divide-slate-100">
                                                             {unifiedGameBattingStats.length === 0 ? (
-                                                                <tr><td colSpan="14" className="py-8 text-slate-400">右上の「Excel一括取込」または「スマホ入力」でデータを登録してください。</td></tr>
+                                                                <tr><td colSpan="14" className="py-8 text-slate-400">右上の「CSV / Excel一括取込」または「スマホ入力」でデータを登録してください。</td></tr>
                                                             ) : (
                                                                 unifiedGameBattingStats.map((r, i) => {
                                                                     const p = playersData.find(pl => String(pl.id) === String(r.id)) || {};
@@ -1462,7 +1462,7 @@ export default function Home() {
                                                     {userRole === 'admin' && (
                                                         <div className="flex gap-2 items-center w-full md:w-auto justify-end">
                                                             <button onClick={() => downloadTemplate('pitching')} className="text-[10px] text-blue-600 hover:underline mr-2 flex items-center gap-1 hidden md:flex"><span>📥</span> フォーマットDL</button>
-                                                            <button onClick={() => triggerFileInput('pitching')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 Excel一括取込'}</span></button>
+                                                            <button onClick={() => triggerFileInput('pitching')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 CSV / Excel一括取込'}</span></button>
                                                         </div>
                                                     )}
                                                 </div>
@@ -1486,7 +1486,7 @@ export default function Home() {
                                                         </thead>
                                                         <tbody className="divide-y divide-slate-100">
                                                             {gamePitchingResults.length === 0 ? (
-                                                                <tr><td colSpan="11" className="py-8 text-slate-400">右上の「Excel一括取込」から ファイルを選択してください。</td></tr>
+                                                                <tr><td colSpan="11" className="py-8 text-slate-400">右上の「CSV / Excel一括取込」からファイルを選択してください。</td></tr>
                                                             ) : (
                                                                 gamePitchingResults.map((r, i) => {
                                                                     const p = playersData.find(pl => String(pl.id) === String(r.player)) || {};

@@ -115,8 +115,18 @@ class GameViewSet(viewsets.ModelViewSet):
             return Response({'error': 'ファイルが選択されていません'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            df = pd.read_excel(excel_file)
-            df.columns = df.columns.str.strip()
+            file_name = excel_file.name.lower()
+            # ★ CSV（UTF-8 / Shift-JIS）と Excel（.xlsx / .xls）の両方に自動対応
+            if file_name.endswith('.csv'):
+                try:
+                    df = pd.read_csv(excel_file, encoding='utf-8-sig')
+                except UnicodeDecodeError:
+                    excel_file.seek(0)
+                    df = pd.read_csv(excel_file, encoding='cp932')
+            else:
+                df = pd.read_excel(excel_file)
+
+            df.columns = df.columns.astype(str).str.strip()
             df = df.fillna(0)
             
             players = list(Player.objects.filter(team=game.team))
@@ -125,19 +135,35 @@ class GameViewSet(viewsets.ModelViewSet):
                 
             success_count = 0
 
+            def to_int(val):
+                try:
+                    if pd.isna(val) or str(val).strip() == '':
+                        return 0
+                    return int(float(val))
+                except Exception:
+                    return 0
+
+            def to_float(val):
+                try:
+                    if pd.isna(val) or str(val).strip() == '':
+                        return 0.0
+                    return float(val)
+                except Exception:
+                    return 0.0
+
             def find_player(row):
                 p_num = row.get('背番号')
-                if pd.notna(p_num) and str(p_num).strip() != '' and str(p_num).strip() != '0':
+                if pd.notna(p_num) and str(p_num).strip() not in ['', '0', '0.0']:
                     try:
                         num_str = str(int(float(p_num)))
                         for p in players:
-                            if str(p.number) == num_str:
+                            if p.number is not None and str(p.number) == num_str:
                                 return p
                     except Exception:
                         pass
                 
                 p_name = str(row.get('選手名', '')).replace(' ', '').replace('\u3000', '')
-                if p_name:
+                if p_name and p_name != '0':
                     for p in players:
                         if p.name and p.name.replace(' ', '').replace('\u3000', '') == p_name:
                             return p
@@ -152,26 +178,26 @@ class GameViewSet(viewsets.ModelViewSet):
                     GameBattingResult.objects.update_or_create(
                         game=game, player=player,
                         defaults={
-                            'batting_order': str(row.get('打順', '')),
-                            'position': str(row.get('位置', '')),
-                            'plate_appearances': int(row.get('打席', 0)),
-                            'at_bats': int(row.get('打数', 0)),
-                            'runs': int(row.get('得点', 0)),
-                            'hits': int(row.get('安打', 0)),
-                            'doubles': int(row.get('二塁打', 0)),
-                            'triples': int(row.get('三塁打', 0)),
-                            'home_runs': int(row.get('本塁打', 0)),
-                            'rbi': int(row.get('打点', 0)),
-                            'steals': int(row.get('盗塁', 0)),
-                            'steal_caught': int(row.get('盗刺', 0)),
-                            'sacrifice_bunts': int(row.get('犠打', 0)),
-                            'sacrifice_flies': int(row.get('犠飛', 0)),
-                            'walks': int(row.get('四球', 0)),
-                            'hit_by_pitch': int(row.get('死球', 0)),
-                            'strikeouts': int(row.get('三振', 0)),
-                            'double_plays': int(row.get('併殺打', 0)),
-                            'errors': int(row.get('失策', 0)),
-                            'total_bases': int(row.get('塁打数', 0)),
+                            'batting_order': str(row.get('打順', '')) if row.get('打順') != 0 else '',
+                            'position': str(row.get('位置', '')) if row.get('位置') != 0 else '',
+                            'plate_appearances': to_int(row.get('打席', 0)),
+                            'at_bats': to_int(row.get('打数', 0)),
+                            'runs': to_int(row.get('得点', 0)),
+                            'hits': to_int(row.get('安打', 0)),
+                            'doubles': to_int(row.get('二塁打', 0)),
+                            'triples': to_int(row.get('三塁打', 0)),
+                            'home_runs': to_int(row.get('本塁打', 0)),
+                            'rbi': to_int(row.get('打点', 0)),
+                            'steals': to_int(row.get('盗塁', 0)),
+                            'steal_caught': to_int(row.get('盗刺', 0)),
+                            'sacrifice_bunts': to_int(row.get('犠打', 0)),
+                            'sacrifice_flies': to_int(row.get('犠飛', 0)),
+                            'walks': to_int(row.get('四球', 0)),
+                            'hit_by_pitch': to_int(row.get('死球', 0)),
+                            'strikeouts': to_int(row.get('三振', 0)),
+                            'double_plays': to_int(row.get('併殺打', 0)),
+                            'errors': to_int(row.get('失策', 0)),
+                            'total_bases': to_int(row.get('塁打数', 0)),
                         }
                     )
                     success_count += 1
@@ -185,43 +211,49 @@ class GameViewSet(viewsets.ModelViewSet):
                     GamePitchingResult.objects.update_or_create(
                         game=game, player=player,
                         defaults={
-                            'games_played': int(row.get('試合', 0) or row.get('登板', 0)),
-                            'appearances': int(row.get('登板', 0)),
-                            'innings_pitched': float(row.get('イニング', 0) or row.get('投球回', 0)),
-                            'outs': int(row.get('アウト', 0)),
-                            'sacrifice_outs': int(row.get('犠アウト', 0)),
-                            'ground_outs': int(row.get('ゴロo', 0)),
-                            'fly_outs': int(row.get('フライo', 0)),
-                            'strikeouts_right': int(row.get('奪三振右', 0) or row.get('奪三振(右)', 0)),
-                            'strikeouts_left': int(row.get('奪三振左', 0) or row.get('奪三振(左)', 0)),
-                            'other_outs': int(row.get('その他o', 0)),
-                            'batters_faced_right': int(row.get('打席右', 0)),
-                            'batters_faced_left': int(row.get('打席左', 0)),
-                            'at_bats_right': int(row.get('打数右', 0)),
-                            'at_bats_left': int(row.get('打数左', 0)),
-                            'hits_allowed_right': int(row.get('被安打右', 0) or row.get('被安打(右)', 0)),
-                            'hits_allowed_left': int(row.get('被安打左', 0) or row.get('被安打(左)', 0)),
-                            'home_runs_allowed': int(row.get('被本塁打', 0)),
-                            'walks_allowed_right': int(row.get('与四球右', 0)),
-                            'walks_allowed_left': int(row.get('与四球左', 0)),
-                            'hit_batters_right': int(row.get('与死球右', 0)),
-                            'hit_batters_left': int(row.get('与死球左', 0)),
-                            'wild_pitches': int(row.get('暴投', 0)),
-                            'balks': int(row.get('ボーク', 0)),
-                            'runs_allowed': int(row.get('失点', 0)),
-                            'earned_runs': int(row.get('自責点', 0)),
-                            'wins': int(row.get('勝ち', 0)),
-                            'losses': int(row.get('負け', 0)),
-                            'saves': int(row.get('セーブ', 0)),
-                            'holds': int(row.get('ホールド', 0)),
-                            'starts': int(row.get('先発', 0)),
-                            'first_pitch_strikes': int(row.get('初球S', 0)),
-                            'pitch_count': int(row.get('投球数', 0)),
+                            'games_played': to_int(row.get('試合', 0)) or to_int(row.get('登板', 0)),
+                            'appearances': to_int(row.get('登板', 0)),
+                            'innings_pitched': to_float(row.get('イニング', 0)) or to_float(row.get('投球回', 0)),
+                            'outs': to_int(row.get('アウト', 0)),
+                            'sacrifice_outs': to_int(row.get('犠アウト', 0)),
+                            'ground_outs': to_int(row.get('ゴロo', 0)),
+                            'fly_outs': to_int(row.get('フライo', 0)),
+                            'strikeouts_right': to_int(row.get('奪三振右', 0)) or to_int(row.get('奪三振(右)', 0)),
+                            'strikeouts_left': to_int(row.get('奪三振左', 0)) or to_int(row.get('奪三振(左)', 0)),
+                            'other_outs': to_int(row.get('その他o', 0)),
+                            'batters_faced_right': to_int(row.get('打席右', 0)),
+                            'batters_faced_left': to_int(row.get('打席左', 0)),
+                            'at_bats_right': to_int(row.get('打数右', 0)),
+                            'at_bats_left': to_int(row.get('打数左', 0)),
+                            'hits_allowed_right': to_int(row.get('被安打右', 0)) or to_int(row.get('被安打(右)', 0)),
+                            'hits_allowed_left': to_int(row.get('被安打左', 0)) or to_int(row.get('被安打(左)', 0)),
+                            'home_runs_allowed': to_int(row.get('被本塁打', 0)),
+                            'walks_allowed_right': to_int(row.get('与四球右', 0)),
+                            'walks_allowed_left': to_int(row.get('与四球左', 0)),
+                            'hit_batters_right': to_int(row.get('与死球右', 0)),
+                            'hit_batters_left': to_int(row.get('与死球左', 0)),
+                            'wild_pitches': to_int(row.get('暴投', 0)),
+                            'balks': to_int(row.get('ボーク', 0)),
+                            'runs_allowed': to_int(row.get('失点', 0)),
+                            'earned_runs': to_int(row.get('自責点', 0)),
+                            'wins': to_int(row.get('勝ち', 0)),
+                            'losses': to_int(row.get('負け', 0)),
+                            'saves': to_int(row.get('セーブ', 0)),
+                            'holds': to_int(row.get('ホールド', 0)),
+                            'starts': to_int(row.get('先発', 0)),
+                            'first_pitch_strikes': to_int(row.get('初球S', 0)),
+                            'pitch_count': to_int(row.get('投球数', 0)),
                         }
                     )
                     success_count += 1
             else:
                 return Response({'error': '不正な取込タイプです'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if success_count == 0:
+                return Response(
+                    {'error': '一致する選手が0名でした。選手マスタに同じ「背番号」または「選手名」が登録されているか確認してください。'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
             return Response({'message': f'{success_count}名の選手データを一括登録しました！'}, status=status.HTTP_200_OK)
 
