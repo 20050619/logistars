@@ -3,7 +3,6 @@ import React, { useState, useEffect } from 'react';
 const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
 export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
-    const [mode, setMode] = useState('login'); // 'login' or 'register'
     const [userId, setUserId] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -11,12 +10,6 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
     const [isLoading, setIsLoading] = useState(false);
     const [dbUsers, setDbUsers] = useState([]);
     const [dbTeams, setDbTeams] = useState([]);
-
-    // 新規チーム登録フォーム用ステート
-    const [regTeamName, setRegTeamName] = useState('');
-    const [regAdminId, setRegAdminId] = useState('');
-    const [regPassword, setRegPassword] = useState('');
-    const [regEmail, setRegEmail] = useState('');
 
     useEffect(() => {
         Promise.all([
@@ -128,45 +121,6 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
         }
     };
 
-    const handleRegisterTeam = async (e) => {
-        e.preventDefault();
-        setErrorMsg('');
-        setIsLoading(true);
-
-        try {
-            const res = await fetch(`${API_BASE}/teams/register/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    teamName: regTeamName,
-                    adminUsername: regAdminId,
-                    adminPassword: regPassword,
-                    adminEmail: regEmail,
-                    mustChangePassword: false
-                })
-            });
-
-            const data = await res.json();
-            if (!res.ok) {
-                setErrorMsg(data.error || 'チーム登録に失敗しました');
-                setIsLoading(false);
-                return;
-            }
-
-            // 登録成功後、そのまま作成したチームの管理者として自動ログイン
-            const createdUser = {
-                ...data.user,
-                teamId: data.team.id,
-                teamName: data.team.name
-            };
-            onLogin('admin', createdUser.username, createdUser);
-        } catch (err) {
-            setErrorMsg('サーバーとの通信に失敗しました');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     return (
         <div className="h-[100dvh] w-full flex flex-col items-center justify-center relative overflow-hidden bg-[#030816] font-sans selection:bg-cyan-500 selection:text-white">
             <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10 pointer-events-none mix-blend-screen"></div>
@@ -179,7 +133,7 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                     <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent opacity-50"></div>
                     <div className="flex flex-col items-center mb-5 relative">
                         <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-[#0b1c3a] to-blue-900/50 backdrop-blur-md rounded-2xl flex items-center justify-center mb-3 shadow-[0_0_25px_rgba(6,182,212,0.3)] border border-cyan-500/30 p-1 transform rotate-3 transition-transform duration-500 group-hover:rotate-0">
-                            {mode === 'login' && teamLogo ? (
+                            {teamLogo ? (
                                 <img src={teamLogo} alt="Team Logo" className="w-full h-full object-cover rounded-xl" />
                             ) : (
                                 <span className="text-3xl sm:text-4xl drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">⚾</span>
@@ -187,144 +141,64 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                         </div>
                         <h1 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-cyan-100 to-slate-400 tracking-[0.2em] text-center drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">LOGISTARS</h1>
                         <p className="text-[8px] sm:text-[9px] text-cyan-300/80 font-bold mt-1 tracking-[0.3em]">
-                            {mode === 'login' ? 'MULTI-TEAM ANALYTICS SYSTEM' : 'NEW TEAM REGISTRATION'}
+                            MULTI-TEAM ANALYTICS SYSTEM
                         </p>
                     </div>
 
-                    {mode === 'login' ? (
-                        <form onSubmit={handleLogin} className="space-y-3 sm:space-y-4">
-                            <div className="space-y-1 relative">
-                                <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">User ID or Email</label>
+                    <form onSubmit={handleLogin} className="space-y-3 sm:space-y-4">
+                        <div className="space-y-1 relative">
+                            <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">User ID or Email</label>
+                            <input 
+                                type="text" 
+                                value={userId} 
+                                onChange={(e) => setUserId(e.target.value)} 
+                                placeholder="ユーザーID または メールアドレス"
+                                className="w-full px-3 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
+                                required
+                            />
+                        </div>
+                        <div className="space-y-1 relative">
+                            <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">Password</label>
+                            <div className="relative">
                                 <input 
-                                    type="text" 
-                                    value={userId} 
-                                    onChange={(e) => setUserId(e.target.value)} 
-                                    placeholder="ユーザーID または メールアドレス"
-                                    className="w-full px-3 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
+                                    type={showPassword ? "text" : "password"} 
+                                    value={password} 
+                                    onChange={(e) => setPassword(e.target.value)} 
+                                    placeholder="パスワード"
+                                    className="w-full pl-3 pr-10 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
                                     required
                                 />
-                            </div>
-                            <div className="space-y-1 relative">
-                                <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">Password</label>
-                                <div className="relative">
-                                    <input 
-                                        type={showPassword ? "text" : "password"} 
-                                        value={password} 
-                                        onChange={(e) => setPassword(e.target.value)} 
-                                        placeholder="パスワード"
-                                        className="w-full pl-3 pr-10 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
-                                        required
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword(prev => !prev)}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 transition-colors text-base p-1"
-                                        title={showPassword ? "隠す" : "表示する"}
-                                    >
-                                        {showPassword ? '🙈' : '👁️'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {errorMsg && (
-                                <div className="bg-red-900/40 text-red-300 px-3 py-2.5 rounded-xl text-[9px] sm:text-[10px] font-bold text-center border border-red-500/50 tracking-wider shadow-[0_0_15px_rgba(239,68,68,0.2)]">
-                                    ⚠ {errorMsg}
-                                </div>
-                            )}
-
-                            <button 
-                                type="submit" 
-                                disabled={isLoading}
-                                className="w-full mt-4 relative inline-flex items-center justify-center py-3 sm:py-3.5 font-black text-white transition-all duration-300 bg-[#071329] border border-cyan-500/50 rounded-xl hover:bg-[#0a1f44] hover:shadow-[0_0_25px_rgba(6,182,212,0.4)] hover:border-cyan-400 active:scale-95 disabled:opacity-50 group overflow-hidden tracking-[0.2em]"
-                            >
-                                <span className="relative z-10 flex items-center gap-2 text-xs sm:text-sm drop-shadow-md">
-                                    {isLoading ? (
-                                        <span className="animate-spin inline-block w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full"></span>
-                                    ) : 'SYSTEM ACCESS'}
-                                </span>
-                            </button>
-
-                            <div className="pt-2 text-center">
                                 <button
                                     type="button"
-                                    onClick={() => { setMode('register'); setErrorMsg(''); }}
-                                    className="w-full py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold tracking-wider transition-all"
+                                    onClick={() => setShowPassword(prev => !prev)}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 transition-colors text-base p-1"
+                                    title={showPassword ? "隠す" : "表示する"}
                                 >
-                                    ＋ 新規チーム登録はこちら
+                                    {showPassword ? '🙈' : '👁️'}
                                 </button>
                             </div>
-                        </form>
-                    ) : (
-                        <form onSubmit={handleRegisterTeam} className="space-y-2.5">
-                            <div>
-                                <label className="block text-[9px] font-bold text-cyan-200/80 ml-1 mb-0.5">チーム名 <span className="text-red-400">*</span></label>
-                                <input
-                                    type="text"
-                                    value={regTeamName}
-                                    onChange={(e) => setRegTeamName(e.target.value)}
-                                    placeholder="例: 静岡ベースボールクラブ"
-                                    className="w-full px-3 py-2 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:border-emerald-400 outline-none text-xs font-bold"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-[9px] font-bold text-cyan-200/80 ml-1 mb-0.5">チーム管理者 ユーザーID <span className="text-red-400">*</span></label>
-                                <input
-                                    type="text"
-                                    value={regAdminId}
-                                    onChange={(e) => setRegAdminId(e.target.value)}
-                                    placeholder="ログインに使う管理者ID"
-                                    className="w-full px-3 py-2 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:border-emerald-400 outline-none text-xs font-bold"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-[9px] font-bold text-cyan-200/80 ml-1 mb-0.5">パスワード <span className="text-red-400">*</span></label>
-                                <input
-                                    type="password"
-                                    value={regPassword}
-                                    onChange={(e) => setRegPassword(e.target.value)}
-                                    placeholder="初期パスワード"
-                                    className="w-full px-3 py-2 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:border-emerald-400 outline-none text-xs font-bold"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-[9px] font-bold text-cyan-200/80 ml-1 mb-0.5">メールアドレス（任意）</label>
-                                <input
-                                    type="email"
-                                    value={regEmail}
-                                    onChange={(e) => setRegEmail(e.target.value)}
-                                    placeholder="admin@example.com"
-                                    className="w-full px-3 py-2 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:border-emerald-400 outline-none text-xs"
-                                />
-                            </div>
+                        </div>
 
-                            {errorMsg && (
-                                <div className="bg-red-900/40 text-red-300 px-3 py-2 rounded-xl text-[10px] font-bold text-center border border-red-500/50">
-                                    ⚠ {errorMsg}
-                                </div>
-                            )}
+                        {errorMsg && (
+                            <div className="bg-red-900/40 text-red-300 px-3 py-2.5 rounded-xl text-[9px] sm:text-[10px] font-bold text-center border border-red-500/50 tracking-wider shadow-[0_0_15px_rgba(239,68,68,0.2)]">
+                                ⚠ {errorMsg}
+                            </div>
+                        )}
 
-                            <button
-                                type="submit"
-                                disabled={isLoading}
-                                className="w-full mt-2 py-3 font-black text-white bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 rounded-xl shadow-lg text-xs tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                            >
-                                {isLoading ? '登録中...' : 'この内容でチームを作成する'}
-                            </button>
+                        <button 
+                            type="submit" 
+                            disabled={isLoading}
+                            className="w-full mt-4 relative inline-flex items-center justify-center py-3 sm:py-3.5 font-black text-white transition-all duration-300 bg-[#071329] border border-cyan-500/50 rounded-xl hover:bg-[#0a1f44] hover:shadow-[0_0_25px_rgba(6,182,212,0.4)] hover:border-cyan-400 active:scale-95 disabled:opacity-50 group overflow-hidden tracking-[0.2em]"
+                        >
+                            <span className="relative z-10 flex items-center gap-2 text-xs sm:text-sm drop-shadow-md">
+                                {isLoading ? (
+                                    <span className="animate-spin inline-block w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full"></span>
+                                ) : 'SYSTEM ACCESS'}
+                            </span>
+                        </button>
+                    </form>
 
-                            <button
-                                type="button"
-                                onClick={() => { setMode('login'); setErrorMsg(''); }}
-                                className="w-full py-2 text-[11px] font-bold text-slate-400 hover:text-white transition-colors"
-                            >
-                                ← ログイン画面に戻る
-                            </button>
-                        </form>
-                    )}
-
-                    <div className="mt-4 pt-3 border-t border-white/10 text-center">
+                    <div className="mt-5 pt-4 border-t border-white/10 text-center">
                         <p className="text-[7px] sm:text-[8px] text-red-400/80 font-mono tracking-[0.15em] uppercase font-bold flex items-center justify-center gap-1">
                             <span className="text-red-500">⚠</span> UNAUTHORIZED ACCESS OR REPLICATION IS PROHIBITED.
                         </p>
