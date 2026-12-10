@@ -603,10 +603,11 @@ export default function Home() {
 
     // 運用管理者コンソールに戻る
     const handleBackToSuperAdmin = () => {
-        setTeamId(null);
-        setUserRole('super_admin');
-        setSelectedGame(null);
-        setSelectedPlayer(null);
+        try {
+            localStorage.removeItem(SESSION_STORAGE_KEY);
+            localStorage.removeItem('logistars_team_id');
+        } catch (e) {}
+        window.location.href = '/admin';
     };
 
     const handleLogout = () => {

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 
 const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
-export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
+export default function Login({ onLogin, teamName, teamLogo, players = [], isAdminPortal = false }) {
     const [userId, setUserId] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -29,14 +29,38 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
         setIsLoading(true);
 
         try {
-            // 運用管理者用の初回緊急ログイン（DBにsuper_adminを登録するまでの窓口）
-            if (userId === 'superadmin' && password === 'superadmin') {
-                onLogin('super_admin', '運用管理者', { role: 'super_admin', username: 'superadmin', teamId: null });
+            // ★ 運用管理者専用URL (/admin) の場合
+            if (isAdminPortal) {
+                if (userId === 'superadmin' && password === 'superadmin') {
+                    onLogin('super_admin', '運用管理者', { role: 'super_admin', username: 'superadmin', teamId: null });
+                    setIsLoading(false);
+                    return;
+                }
+
+                let usersList = dbUsers;
+                try {
+                    const resU = await fetch(`${API_BASE}/users/`);
+                    if (resU.ok) usersList = await resU.json();
+                } catch (e) {}
+
+                const adminUser = usersList.find(
+                    u => u.role === 'super_admin' && (u.username === userId || u.email === userId) && u.password === password
+                );
+
+                if (adminUser) {
+                    if (!adminUser.isActive) {
+                        setErrorMsg('ACCESS DENIED - この運用管理者アカウントは停止されています');
+                    } else {
+                        onLogin('super_admin', adminUser.username, adminUser);
+                    }
+                } else {
+                    setErrorMsg('ACCESS DENIED - 運用管理者IDまたはパスワードが違います');
+                }
                 setIsLoading(false);
                 return;
             }
 
-            // 救済措置（バックドア：DBに管理者が0人の時の緊急用）
+            // ★ 通常URL (/) の場合（チーム利用者専用）
             if (userId === 'admin' && password === 'admin') {
                 const defaultTeam = dbTeams[0] || null;
                 onLogin('admin', '復旧用管理者', {
@@ -49,7 +73,6 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                 return;
             }
 
-            // 最新のユーザー・チーム一覧をDBから直接取得して照合
             let usersList = dbUsers;
             let teamsList = dbTeams;
             try {
@@ -67,21 +90,11 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                 }
             } catch (e) {}
 
-            const user = usersList.find(u => (u.username === userId || u.email === userId) && u.password === password);
+            const user = usersList.find(
+                u => u.role !== 'super_admin' && (u.username === userId || u.email === userId) && u.password === password
+            );
 
             if (user) {
-                // 運用管理者（super_admin）の場合
-                if (user.role === 'super_admin') {
-                    if (!user.isActive) {
-                        setErrorMsg('ACCESS DENIED - この運用管理者アカウントは停止されています');
-                    } else {
-                        onLogin('super_admin', user.username, user);
-                    }
-                    setIsLoading(false);
-                    return;
-                }
-
-                // 所属チームの有効状態チェック
                 const userTeam = teamsList.find(t => String(t.id) === String(user.teamId)) || teamsList[0];
                 if (userTeam && userTeam.is_active === false) {
                     setErrorMsg('ACCESS DENIED - ご利用中のチーム環境は現在一時停止されています');
@@ -129,30 +142,34 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
             <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none"></div>
 
             <div className="w-full max-w-[380px] sm:max-w-sm px-5 relative z-10">
-                <div className="bg-[#071329]/70 backdrop-blur-xl border border-white/10 rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.8)] p-6 w-full relative overflow-hidden group">
-                    <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent opacity-50"></div>
+                <div className={`bg-[#071329]/70 backdrop-blur-xl border ${isAdminPortal ? 'border-amber-500/40' : 'border-white/10'} rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.8)] p-6 w-full relative overflow-hidden group`}>
+                    <div className={`absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent ${isAdminPortal ? 'via-amber-400' : 'via-cyan-400'} to-transparent opacity-50`}></div>
                     <div className="flex flex-col items-center mb-5 relative">
-                        <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-[#0b1c3a] to-blue-900/50 backdrop-blur-md rounded-2xl flex items-center justify-center mb-3 shadow-[0_0_25px_rgba(6,182,212,0.3)] border border-cyan-500/30 p-1 transform rotate-3 transition-transform duration-500 group-hover:rotate-0">
-                            {teamLogo ? (
+                        <div className={`w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-[#0b1c3a] to-blue-900/50 backdrop-blur-md rounded-2xl flex items-center justify-center mb-3 shadow-[0_0_25px_rgba(6,182,212,0.3)] border ${isAdminPortal ? 'border-amber-400/50' : 'border-cyan-500/30'} p-1 transform rotate-3 transition-transform duration-500 group-hover:rotate-0`}>
+                            {!isAdminPortal && teamLogo ? (
                                 <img src={teamLogo} alt="Team Logo" className="w-full h-full object-cover rounded-xl" />
                             ) : (
-                                <span className="text-3xl sm:text-4xl drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">⚾</span>
+                                <span className="text-3xl sm:text-4xl drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">
+                                    {isAdminPortal ? '👑' : '⚾'}
+                                </span>
                             )}
                         </div>
                         <h1 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-cyan-100 to-slate-400 tracking-[0.2em] text-center drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">LOGISTARS</h1>
-                        <p className="text-[8px] sm:text-[9px] text-cyan-300/80 font-bold mt-1 tracking-[0.3em]">
-                            MULTI-TEAM ANALYTICS SYSTEM
+                        <p className={`text-[8px] sm:text-[9px] ${isAdminPortal ? 'text-amber-300' : 'text-cyan-300/80'} font-bold mt-1 tracking-[0.3em]`}>
+                            {isAdminPortal ? 'SYSTEM OPERATOR CONSOLE' : 'TEAM ANALYTICS SYSTEM'}
                         </p>
                     </div>
 
                     <form onSubmit={handleLogin} className="space-y-3 sm:space-y-4">
                         <div className="space-y-1 relative">
-                            <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">User ID or Email</label>
+                            <label className="block text-[8px] sm:text-[9px] font-bold text-cyan-200/70 ml-1 tracking-wider uppercase">
+                                {isAdminPortal ? 'Operator ID' : 'User ID or Email'}
+                            </label>
                             <input 
                                 type="text" 
                                 value={userId} 
                                 onChange={(e) => setUserId(e.target.value)} 
-                                placeholder="ユーザーID または メールアドレス"
+                                placeholder={isAdminPortal ? '運用管理者ID' : 'ユーザーID または メールアドレス'}
                                 className="w-full px-3 py-2.5 sm:py-3 rounded-xl border border-white/10 bg-black/40 text-white placeholder-slate-500 focus:bg-black/60 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 outline-none transition-all duration-300 text-xs sm:text-sm font-medium shadow-inner"
                                 required
                             />
@@ -188,12 +205,12 @@ export default function Login({ onLogin, teamName, teamLogo, players = [] }) {
                         <button 
                             type="submit" 
                             disabled={isLoading}
-                            className="w-full mt-4 relative inline-flex items-center justify-center py-3 sm:py-3.5 font-black text-white transition-all duration-300 bg-[#071329] border border-cyan-500/50 rounded-xl hover:bg-[#0a1f44] hover:shadow-[0_0_25px_rgba(6,182,212,0.4)] hover:border-cyan-400 active:scale-95 disabled:opacity-50 group overflow-hidden tracking-[0.2em]"
+                            className={`w-full mt-4 relative inline-flex items-center justify-center py-3 sm:py-3.5 font-black text-white transition-all duration-300 bg-[#071329] border ${isAdminPortal ? 'border-amber-400/60 hover:border-amber-300' : 'border-cyan-500/50 hover:border-cyan-400'} rounded-xl hover:bg-[#0a1f44] hover:shadow-[0_0_25px_rgba(6,182,212,0.4)] active:scale-95 disabled:opacity-50 group overflow-hidden tracking-[0.2em]`}
                         >
                             <span className="relative z-10 flex items-center gap-2 text-xs sm:text-sm drop-shadow-md">
                                 {isLoading ? (
                                     <span className="animate-spin inline-block w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full"></span>
-                                ) : 'SYSTEM ACCESS'}
+                                ) : (isAdminPortal ? 'OPERATOR ACCESS' : 'SYSTEM ACCESS')}
                             </span>
                         </button>
                     </form>
