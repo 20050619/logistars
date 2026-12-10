@@ -167,20 +167,15 @@ export default function Login({ onLogin, teamName, teamLogo, players = [], isAdm
 
                     <div className="flex flex-col items-center mb-5 relative">
                         <div className="relative mb-3">
-                            <div className={`w-16 h-16 sm:w-20 sm:h-20 backdrop-blur-md rounded-2xl flex items-center justify-center border p-1 transform rotate-3 transition-transform duration-500 group-hover:rotate-0 overflow-hidden ${isAdminPortal ? 'bg-gradient-to-br from-stone-900 to-amber-950 shadow-[0_0_25px_rgba(245,158,11,0.35)] border-amber-400/60' : 'bg-gradient-to-br from-[#0b1c3a] to-blue-900/50 shadow-[0_0_25px_rgba(6,182,212,0.3)] border-cyan-500/30'}`}>
+                            <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl flex items-center justify-center border-2 p-1.5 transition-transform duration-500 group-hover:scale-105 overflow-hidden bg-white ${isAdminPortal ? 'shadow-[0_0_25px_rgba(245,158,11,0.45)] border-amber-400' : 'shadow-[0_0_25px_rgba(6,182,212,0.3)] border-cyan-500/50'}`}>
                                 {teamLogo ? (
-                                    <img src={teamLogo} alt="Team Logo" className="w-full h-full object-cover rounded-xl" />
+                                    <img src={teamLogo} alt="Team Logo" className="w-full h-full object-contain" />
                                 ) : (
-                                    <span className="text-3xl sm:text-4xl drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">
+                                    <span className="text-3xl sm:text-4xl">
                                         {isAdminPortal ? '👑' : '⚾'}
                                     </span>
                                 )}
                             </div>
-                            {isAdminPortal && (
-                                <div className="absolute -top-2.5 -right-2.5 w-8 h-8 rounded-full bg-[#1c1917] border-2 border-amber-400 shadow-lg flex items-center justify-center text-base">
-                                    👑
-                                </div>
-                            )}
                         </div>
                         <h1 className={`text-2xl sm:text-3xl font-black text-transparent bg-clip-text tracking-[0.2em] text-center drop-shadow-[0_0_10px_rgba(255,255,255,0.3)] ${isAdminPortal ? 'bg-gradient-to-r from-amber-100 via-yellow-300 to-amber-500' : 'bg-gradient-to-r from-white via-cyan-100 to-slate-400'}`}>
                             LOGISTARS

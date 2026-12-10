@@ -1,0 +1,15 @@
+{
+  "short_name": "LOGISTARS管理",
+  "name": "LOGISTARS 運用管理",
+  "icons": [
+    {
+      "src": "/admin-logo.jpg",
+      "type": "image/jpeg",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/admin",
+  "display": "standalone",
+  "theme_color": "#12100e",
+  "background_color": "#12100e"
+}
