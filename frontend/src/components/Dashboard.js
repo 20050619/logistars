@@ -11,7 +11,6 @@ export default function Dashboard({ teamId = null }) {
     const [isLoading, setIsLoading] = useState(true);
 
     const [showAllGames, setShowAllGames] = useState(false);
-    const [showAllRankings, setShowAllRankings] = useState(false);
 
     const [filterMode, setFilterMode] = useState('year'); 
     const [startDate, setStartDate] = useState('');
@@ -269,7 +268,8 @@ export default function Dashboard({ teamId = null }) {
                 if (res.includes('三塁打') || res.includes('スリーベース')) tD3 += 1;
                 if (res.includes('本塁打') || res.includes('ホームラン')) { tHR += 1; playerBatStats[pId].hr += 1; }
             } else {
-                if (['三振', '空振り', '見逃し'].some(v => res.includes(v))) tSO_bat += 1;
+                // ★ 修正：通常の「空振り」「見逃し」を除外し、三振系のみをカウント
+                if (res.includes('三振')) tSO_bat += 1;
                 else if (res.includes('ゴロ')) tGO += 1;
                 else if (res.includes('フライ') || res.includes('ライナー')) tFO += 1;
             }
@@ -422,6 +422,19 @@ export default function Dashboard({ teamId = null }) {
         { name: 'フライアウト', value: tFO > 0 ? tFO : Math.floor(tAB * 0.3), fill: '#94a3b8' }
     ];
 
+    // ★ 太字の「取込」「入力」バッジ
+    const SourceBadge = ({ type }) => (
+        <span
+            className={`text-[9px] font-black px-1.5 py-0.5 rounded border align-middle whitespace-nowrap ml-1.5 ${
+                type === '取込'
+                    ? 'bg-blue-50 text-blue-800 border-blue-300'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+            }`}
+        >
+            {type}
+        </span>
+    );
+
     const labelStyle = "text-[10px] font-bold text-slate-500 mb-1 leading-tight";
     const valueStyle = "text-2xl font-bold text-[#0b1c3a] tracking-tight";
     const cardStyle = "bg-white border border-slate-200 shadow-sm p-4 rounded-xl";
@@ -507,11 +520,12 @@ export default function Dashboard({ teamId = null }) {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
                 
                 <div className={`lg:col-span-5 ${cardStyle}`}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-4 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-slate-700 mb-4 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-1 flex-wrap">
                         チーム成績サマリー
-                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1">
                             {filterMode === 'year' ? `${selectedYear}年度` : `${startDate || '設定なし'} 〜 ${endDate || '設定なし'}`}
                         </span>
+                        <SourceBadge type="取込" />
                     </h3>
                     <div className="grid grid-cols-3 gap-x-2 gap-y-4 text-center items-end border-b-2 border-dotted border-slate-300 pb-4 mb-4">
                         <div><p className={labelStyle}>試合数</p><p className={valueStyle}>{totalG} <span className="text-[10px] font-normal text-slate-500">試合</span></p></div>
@@ -521,27 +535,48 @@ export default function Dashboard({ teamId = null }) {
                         <div><p className={labelStyle}>得点</p><p className={valueStyle}>{totalRuns}</p><p className="text-[8px] text-slate-400 mt-1">(1試合平均 {runsPerGame})</p></div>
                         <div><p className={labelStyle}>失点</p><p className={valueStyle}>{totalRunsAllowed}</p><p className="text-[8px] text-slate-400 mt-1">(1試合平均 {allowedPerGame})</p></div>
                     </div>
-                    <div className="grid grid-cols-6 gap-x-1 gap-y-4 text-center items-end border-b-2 border-dotted border-slate-300 pb-4 mb-4">
+
+                    {/* 中段：左4列「取込」、右2列「入力」 */}
+                    <div className="grid grid-cols-6 gap-x-1 gap-y-2 text-center items-end border-b-2 border-dotted border-slate-300 pb-4 mb-4">
+                        <div className="col-span-4 flex justify-between items-center pb-1 mb-1 border-b border-slate-100">
+                            <span className="text-[9px] font-bold text-slate-400">打撃指標</span>
+                            <SourceBadge type="取込" />
+                        </div>
+                        <div className="col-span-2 flex justify-center items-center pb-1 mb-1 border-b border-slate-100 border-l border-dotted border-slate-300">
+                            <SourceBadge type="入力" />
+                        </div>
                         <div><p className={labelStyle}>打率</p><p className="text-lg font-bold text-[#0b1c3a]">{tAVG}</p></div>
                         <div><p className={labelStyle}>出塁率</p><p className="text-lg font-bold text-[#0b1c3a]">{tOBP}</p></div>
                         <div><p className={labelStyle}>長打率</p><p className="text-lg font-bold text-[#0b1c3a]">{tSLG}</p></div>
                         <div><p className={labelStyle}>OPS</p><p className="text-lg font-bold text-[#0b1c3a]">{tOPS}</p></div>
-                        <div><p className={labelStyle}>得点圏<br/>打率</p><p className="text-lg font-bold text-[#0b1c3a]">-</p></div>
+                        <div className="border-l border-dotted border-slate-300 pl-1"><p className={labelStyle}>得点圏<br/>打率</p><p className="text-lg font-bold text-[#0b1c3a]">-</p></div>
                         <div><p className={labelStyle}>守備率</p><p className="text-lg font-bold text-[#0b1c3a]">-</p></div>
                     </div>
-                    <div className="grid grid-cols-6 gap-x-1 gap-y-4 text-center items-end">
+
+                    {/* 下段：左4列「取込」、右2列「入力」 */}
+                    <div className="grid grid-cols-6 gap-x-1 gap-y-2 text-center items-end">
+                        <div className="col-span-4 flex justify-between items-center pb-1 mb-1 border-b border-slate-100">
+                            <span className="text-[9px] font-bold text-slate-400">投手指標</span>
+                            <SourceBadge type="取込" />
+                        </div>
+                        <div className="col-span-2 flex justify-center items-center pb-1 mb-1 border-b border-slate-100 border-l border-dotted border-slate-300">
+                            <SourceBadge type="入力" />
+                        </div>
                         <div><p className={labelStyle}>防御率</p><p className="text-lg font-bold text-[#0b1c3a]">{tERA}</p></div>
                         <div><p className={labelStyle}>WHIP</p><p className="text-lg font-bold text-[#0b1c3a]">{tWHIP}</p></div>
                         <div><p className={labelStyle}>奪三振率</p><p className="text-lg font-bold text-[#0b1c3a]">{kPer9}</p></div>
                         <div><p className={labelStyle}>与四球率</p><p className="text-lg font-bold text-[#0b1c3a]">{bbPer9}</p></div>
-                        <div><p className={labelStyle}>失策数</p><p className="text-lg font-bold text-[#0b1c3a]">{tErrors}</p></div>
+                        <div className="border-l border-dotted border-slate-300 pl-1"><p className={labelStyle}>失策数</p><p className="text-lg font-bold text-[#0b1c3a]">{tErrors}</p></div>
                         <div><p className={labelStyle}>失策率</p><p className="text-lg font-bold text-[#0b1c3a]">-</p></div>
                     </div>
                 </div>
 
                 <div className={`lg:col-span-3 ${cardStyle}`}>
                     <div className="flex justify-between items-end mb-4 border-l-4 border-[#0b1c3a] pl-2">
-                        <h3 className="text-xs font-bold text-slate-700">最近の試合結果</h3>
+                        <h3 className="text-xs font-bold text-slate-700 flex items-center">
+                            最近の試合結果
+                            <SourceBadge type="入力" />
+                        </h3>
                         <span className="text-[10px] text-blue-600 cursor-pointer hover:underline" onClick={() => setShowAllGames(!showAllGames)}>
                             {showAllGames ? '閉じる' : 'すべて見る'}
                         </span>
@@ -573,7 +608,10 @@ export default function Dashboard({ teamId = null }) {
                 </div>
 
                 <div className={`lg:col-span-4 ${cardStyle}`}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2">月別成績推移</h3>
+                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center">
+                        月別成績推移
+                        <SourceBadge type="入力" />
+                    </h3>
                     <div className="h-56 w-full mt-4">
                         <ResponsiveContainer width="100%" height="100%">
                             <ComposedChart data={monthlyData} margin={{ top: 5, right: 0, left: -25, bottom: 0 }}>
@@ -594,11 +632,12 @@ export default function Dashboard({ teamId = null }) {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
                 <div className={cardStyle}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-1 flex-wrap">
                         チーム打撃成績 
-                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1">
                             {filterMode === 'year' ? `${selectedYear}年度` : `${startDate || '設定なし'} 〜 ${endDate || '設定なし'}`}
                         </span>
+                        <SourceBadge type="取込" />
                     </h3>
                     <div className="overflow-x-auto hide-scrollbar mt-3">
                         <table className="w-full border-collapse">
@@ -608,11 +647,12 @@ export default function Dashboard({ teamId = null }) {
                     </div>
                 </div>
                 <div className={cardStyle}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center gap-1 flex-wrap">
                         チーム投手成績
-                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 ml-1">
                             {filterMode === 'year' ? `${selectedYear}年度` : `${startDate || '設定なし'} 〜 ${endDate || '設定なし'}`}
                         </span>
+                        <SourceBadge type="取込" />
                     </h3>
                     <div className="overflow-x-auto hide-scrollbar mt-3">
                         <table className="w-full border-collapse">
@@ -625,7 +665,10 @@ export default function Dashboard({ teamId = null }) {
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <div className={`lg:col-span-4 ${cardStyle}`}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-4 border-l-4 border-[#0b1c3a] pl-2">打撃結果内訳</h3>
+                    <h3 className="text-xs font-bold text-slate-700 mb-4 border-l-4 border-[#0b1c3a] pl-2 flex items-center">
+                        打撃結果内訳
+                        <SourceBadge type="入力" />
+                    </h3>
                     <div className="h-48 w-full">
                         <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={batResultData} layout="vertical" margin={{ top: 0, right: 30, left: 10, bottom: 0 }}>
@@ -641,7 +684,10 @@ export default function Dashboard({ teamId = null }) {
                 </div>
 
                 <div className={`lg:col-span-3 ${cardStyle}`}>
-                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2">凡退内訳</h3>
+                    <h3 className="text-xs font-bold text-slate-700 mb-2 border-l-4 border-[#0b1c3a] pl-2 flex items-center">
+                        凡退内訳
+                        <SourceBadge type="入力" />
+                    </h3>
                     <ul className="text-[10px] space-y-2 mt-4 text-slate-600">
                         <li className="flex justify-between border-b border-dotted border-slate-300 pb-2"><span>三振</span><span className="font-bold text-slate-800">{tSO_bat}</span></li>
                         <li className="flex justify-between border-b border-dotted border-slate-300 pb-2 pt-1"><span>フライアウト</span><span className="font-bold text-slate-800">{tFO}</span></li>
@@ -652,7 +698,10 @@ export default function Dashboard({ teamId = null }) {
 
                 <div className={`lg:col-span-5 ${cardStyle}`}>
                     <div className="flex justify-between items-center mb-4 border-l-4 border-[#0b1c3a] pl-2">
-                        <h3 className="text-xs font-bold text-slate-700">ポジション別失策数</h3>
+                        <h3 className="text-xs font-bold text-slate-700 flex items-center">
+                            ポジション別失策数
+                            <SourceBadge type="入力" />
+                        </h3>
                         <span className="text-[10px] font-bold text-slate-500">総失策数: <span className="text-base text-red-600">{tErrors}</span></span>
                     </div>
                     <table className="w-full border-collapse mt-4">
@@ -667,16 +716,18 @@ export default function Dashboard({ teamId = null }) {
 
                 <div className={`lg:col-span-12 ${cardStyle}`}>
                     <div className="flex justify-between items-end mb-4 border-l-4 border-[#0b1c3a] pl-2">
-                        <h3 className="text-xs font-bold text-slate-700">チームランキング</h3>
-                        <span className="text-[10px] text-blue-600 cursor-pointer hover:underline" onClick={() => setShowAllRankings(!showAllRankings)}>
-                            {showAllRankings ? '閉じる' : 'すべて見る'}
-                        </span>
+                        <h3 className="text-xs font-bold text-slate-700 flex items-center gap-2">
+                            チームランキング
+                            <span className="text-[9px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                                打撃ランキングより
+                            </span>
+                        </h3>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
                         <div>
                             <p className="text-[10px] font-bold text-center bg-slate-100 py-1.5 mb-2">打率</p>
                             <ul className="text-[10px] space-y-2 h-48 overflow-y-auto hide-scrollbar">
-                                {(showAllRankings ? avgRanking : avgRanking.slice(0, 5)).map((r, i) => (
+                                {avgRanking.slice(0, 5).map((r, i) => (
                                     <li key={i} className="flex justify-between border-b border-dotted border-slate-300 pb-1.5">
                                         <span className="text-slate-500 w-4 font-bold">{i+1}</span>
                                         <span className={`font-bold flex-1 truncate ${r.isRetired ? 'text-slate-400 font-normal' : 'text-slate-700'}`}>{r.name}</span>
@@ -689,7 +740,7 @@ export default function Dashboard({ teamId = null }) {
                         <div>
                             <p className="text-[10px] font-bold text-center bg-slate-100 py-1.5 mb-2">本塁打</p>
                             <ul className="text-[10px] space-y-2 h-48 overflow-y-auto hide-scrollbar">
-                                {(showAllRankings ? hrRanking : hrRanking.slice(0, 5)).map((r, i) => (
+                                {hrRanking.slice(0, 5).map((r, i) => (
                                     <li key={i} className="flex justify-between border-b border-dotted border-slate-300 pb-1.5">
                                         <span className="text-slate-500 w-4 font-bold">{i+1}</span>
                                         <span className={`font-bold flex-1 truncate ${r.isRetired ? 'text-slate-400 font-normal' : 'text-slate-700'}`}>{r.name}</span>
@@ -702,7 +753,7 @@ export default function Dashboard({ teamId = null }) {
                         <div>
                             <p className="text-[10px] font-bold text-center bg-slate-100 py-1.5 mb-2">防御率 (投手)</p>
                             <ul className="text-[10px] space-y-2 h-48 overflow-y-auto hide-scrollbar">
-                                {(showAllRankings ? eraRanking : eraRanking.slice(0, 5)).map((r, i) => (
+                                {eraRanking.slice(0, 5).map((r, i) => (
                                     <li key={i} className="flex justify-between border-b border-dotted border-slate-300 pb-1.5">
                                         <span className="text-slate-500 w-4 font-bold">{i+1}</span>
                                         <span className={`font-bold flex-1 truncate ${r.isRetired ? 'text-slate-400 font-normal' : 'text-slate-700'}`}>{r.name}</span>

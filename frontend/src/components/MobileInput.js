@@ -42,7 +42,12 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
     const [batDirection, setBatDirection] = useState('');
     const [batRemarks, setBatRemarks] = useState('');
 
-    const [currentBatterName, setCurrentBatterName] = useState('');
+    // ★ 投手用：打順(1〜9)と左右(右/左)を1タップ管理
+    const [batterOrder, setBatterOrder] = useState(1);
+    const [batterHand, setBatterHand] = useState('右');
+    const [batterHandsMap, setBatterHandsMap] = useState({}); // 打順ごとの左右を記憶
+    const [currentBatterName, setCurrentBatterName] = useState('1番(右)');
+
     const [pitchType, setPitchType] = useState('ストレート');
     const [pitchCustomPitch, setPitchCustomPitch] = useState('');
     const [pitchSpeed, setPitchSpeed] = useState('');
@@ -64,8 +69,11 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
         { name: 'バント安打', icon: '🏃' }, { name: 'エラー', icon: '⚠️' }, { name: '打撃妨害', icon: '🛑' }, { name: 'その他', icon: '⚙️' }
     ];
 
+    // ★ 空振り三振・見逃し三振を追加
     const pitchResultsData = [
-        { name: '空振り', icon: '🏌️' }, { name: '見逃し', icon: '🧍' }, { name: 'ファウル', icon: '↗️' }, { name: 'ファウル(バント)', icon: '↗' },
+        { name: '空振り', icon: '🏌️' }, { name: '見逃し', icon: '🧍' },
+        { name: '空振り三振', icon: '⚡' }, { name: '見逃し三振', icon: '🚫' },
+        { name: 'ファウル', icon: '↗️' }, { name: 'ファウル(バント)', icon: '↗' },
         { name: 'ボール', icon: '⚾' }, { name: '四球', icon: '🚶' }, { name: '死球', icon: '🩹' }, { name: '打撃妨害', icon: '🛑' },
         { name: 'ヒット', icon: '🏃' }, { name: '二塁打', icon: '🏃🏃' }, { name: '三塁打', icon: '🏃🏃🏃' }, { name: '本塁打', icon: '🎇' },
         { name: 'ゴロ(内野)', icon: '↘️' }, { name: 'ゴロ(外野)', icon: '↘️' }, { name: 'フライ', icon: '⤴️' }, { name: 'ライナー', icon: '➡️' },
@@ -73,6 +81,31 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
         { name: '犠牲フライ', icon: '⤴' }, { name: '犠牲バント', icon: '🏏' }, { name: 'バント成功', icon: '⭕' }, { name: 'バント失敗', icon: '❌' },
         { name: 'その他', icon: '⚙️' }
     ];
+
+    const handleSelectOrder = (num) => {
+        setBatterOrder(num);
+        const hand = batterHandsMap[num] || batterHand;
+        setBatterHand(hand);
+        setCurrentBatterName(`${num}番(${hand})`);
+    };
+
+    const handleSelectHand = (hand) => {
+        setBatterHand(hand);
+        setBatterHandsMap(prev => ({ ...prev, [batterOrder]: hand }));
+        setCurrentBatterName(`${batterOrder}番(${hand})`);
+    };
+
+    const parseBatterLabel = (label) => {
+        if (!label) return null;
+        const match = String(label).match(/([1-9])番\s*[（(]?(右|左)?[)）]?/);
+        if (match) {
+            return {
+                order: parseInt(match[1], 10),
+                hand: match[2] || null
+            };
+        }
+        return null;
+    };
 
     const getResultStyle = (res) => {
         if (!res) return 'text-slate-700 bg-slate-100 border-slate-300';
@@ -113,7 +146,12 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                 setOuts(latest.nextState.outs); setRunnerState(latest.nextState.runnerState);
                 setBalls(latest.nextState.balls); setStrikes(latest.nextState.strikes);
                 if (entryMode === 'pitching') {
-                    setInning(latest.nextState.inning); setHalf(latest.nextState.half); setCurrentBatterName(latest.nextState.currentBatterName);
+                    setInning(latest.nextState.inning); setHalf(latest.nextState.half);
+                    const nextOrder = latest.nextState.batterOrder || 1;
+                    const nextHand = latest.nextState.batterHand || '右';
+                    setBatterOrder(nextOrder);
+                    setBatterHand(nextHand);
+                    setCurrentBatterName(latest.nextState.currentBatterName || `${nextOrder}番(${nextHand})`);
                 } else {
                     setAtBatNumber(latest.nextState.atBatNumber);
                     if (latest.nextState.inning) setInning(latest.nextState.inning);
@@ -127,7 +165,10 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                     const ipInt = Math.floor(parseFloat(excelPitchData.innings_pitched));
                     setInning(String(ipInt + 1));
                 } else { setInning('1'); }
-                setHalf('表'); setCurrentBatterName('');
+                setHalf('表');
+                setBatterOrder(1);
+                setBatterHand('右');
+                setCurrentBatterName('1番(右)');
             } else {
                 setAtBatNumber('1打席目');
                 setInning('1'); setHalf('表');
@@ -164,27 +205,57 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
         const pitchName = entryMode === 'batting' ? (batPitchType === 'その他' ? (batCustomPitch || 'その他') : batPitchType) : (pitchType === 'その他' ? (pitchCustomPitch || 'その他') : pitchType);
         const resName = entryMode === 'batting' ? (batResult === 'その他' ? (batCustomResult || 'その他') : batResult) : (pitchResult === 'その他' ? (pitchCustomResult || 'その他') : pitchResult);
         const dirName = entryMode === 'batting' ? batDirection : pitchDirection;
-        const finalResName = resName || '不明';
+        let finalResName = resName || '不明';
+
+        const activeBatterLabel = entryMode === 'pitching' ? `${batterOrder}番(${batterHand})` : currentBatterName;
 
         let nextB = parseInt(balls, 10); let nextS = parseInt(strikes, 10); let nextO = parseInt(outs.replace('アウト',''), 10);
-        let nextI = inning; let nextH = half; let nextR = runnerState; let nextBatter = currentBatterName; let nextAtBat = atBatNumber;
+        let nextI = inning; let nextH = half; let nextR = runnerState; let nextBatter = activeBatterLabel; let nextAtBat = atBatNumber;
+        let nextBatterOrder = batterOrder;
+        let nextBatterHand = batterHand;
 
         if (entryMode === 'pitching') {
             let isAtBatFinished = false; let calcResultForRunner = finalResName;
-            if (finalResName === 'ボール') { nextB += 1; if (nextB >= 4) { isAtBatFinished = true; calcResultForRunner = '四球'; } } 
-            else if (finalResName === '空振り' || finalResName === '見逃し' || finalResName === '三振') { nextS += 1; if (nextS >= 3) { isAtBatFinished = true; nextO += 1; } } 
-            else if (finalResName === 'ファウル' || finalResName === 'ファウル(バント)') { if (nextS < 2) nextS += 1; } 
-            else if (['四球', '死球', '打撃妨害'].includes(finalResName)) { isAtBatFinished = true; } 
-            else if (finalResName === '牽制アウト') { 
-                nextO += 1; 
-            } 
-            else { 
-                isAtBatFinished = true; 
-                if (['ゴロ(内野)', 'ゴロ(外野)', 'フライ', 'ライナー', '犠牲フライ', '犠牲バント', 'バント失敗'].includes(finalResName)) nextO += 1; 
+            if (finalResName === 'ボール') {
+                nextB += 1;
+                if (nextB >= 4) { isAtBatFinished = true; calcResultForRunner = '四球'; }
+            }
+            else if (finalResName === '空振り三振' || finalResName === '見逃し三振' || finalResName === '三振') {
+                // 直接三振ボタンを押した場合：即打席終了＆アウト＋1
+                isAtBatFinished = true;
+                nextO += 1;
+            }
+            else if (finalResName === '空振り' || finalResName === '見逃し') {
+                nextS += 1;
+                if (nextS >= 3) {
+                    // 3ストライク目だった場合は自動で「空振り三振／見逃し三振」に変換して記録
+                    finalResName = finalResName === '空振り' ? '空振り三振' : '見逃し三振';
+                    isAtBatFinished = true;
+                    nextO += 1;
+                }
+            }
+            else if (finalResName === 'ファウル' || finalResName === 'ファウル(バント)') {
+                if (nextS < 2) nextS += 1;
+            }
+            else if (['四球', '死球', '打撃妨害'].includes(finalResName)) {
+                isAtBatFinished = true;
+            }
+            else if (finalResName === '牽制アウト') {
+                nextO += 1;
+            }
+            else {
+                isAtBatFinished = true;
+                if (['ゴロ(内野)', 'ゴロ(外野)', 'フライ', 'ライナー', '犠牲フライ', '犠牲バント', 'バント失敗'].includes(finalResName)) nextO += 1;
                 if (finalResName === 'エラー') calcResultForRunner = '安打';
             }
 
-            if (isAtBatFinished) { nextB = 0; nextS = 0; nextBatter = ''; nextR = calculateNextRunner(nextR, calcResultForRunner); }
+            if (isAtBatFinished) {
+                nextB = 0; nextS = 0;
+                nextBatterOrder = batterOrder >= 9 ? 1 : batterOrder + 1;
+                nextBatterHand = batterHandsMap[nextBatterOrder] || '右';
+                nextBatter = `${nextBatterOrder}番(${nextBatterHand})`;
+                nextR = calculateNextRunner(nextR, calcResultForRunner);
+            }
             if (nextO >= 3) { nextO = 0; nextR = 'ランナーなし'; nextI = String(parseInt(inning, 10) + 1); nextB = 0; nextS = 0; }
         } else {
             let nAb = parseInt(atBatNumber.replace('打席目',''), 10); nAb = isNaN(nAb) ? 6 : nAb + 1; if (nAb > 6) nAb = 6;
@@ -194,8 +265,8 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
             if (nextO >= 3) { nextO = 0; nextR = 'ランナーなし'; }
         }
 
-        const calculatedNextState = { balls: String(nextB), strikes: String(nextS), outs: `${nextO}アウト`, runnerState: nextR, inning: nextI, half: nextH, currentBatterName: nextBatter, atBatNumber: nextAtBat };
-        const rawPayload = { outs, runnerState, balls, strikes, atBatNumber, batPitchType, batCustomPitch, batCourse, batResult, batCustomResult, batDirection, batRemarks, inning, half, currentBatterName, pitchType, pitchCustomPitch, pitchSpeed, pitchCourse, pitchResult, pitchCustomResult, pitchDirection, pitchRemarks, nextState: calculatedNextState };
+        const calculatedNextState = { balls: String(nextB), strikes: String(nextS), outs: `${nextO}アウト`, runnerState: nextR, inning: nextI, half: nextH, currentBatterName: nextBatter, batterOrder: nextBatterOrder, batterHand: nextBatterHand, atBatNumber: nextAtBat };
+        const rawPayload = { outs, runnerState, balls, strikes, atBatNumber, batPitchType, batCustomPitch, batCourse, batResult, batCustomResult, batDirection, batRemarks, inning, half, currentBatterName: activeBatterLabel, batterOrder, batterHand, pitchType, pitchCustomPitch, pitchSpeed, pitchCourse, pitchResult: entryMode === 'pitching' ? finalResName : pitchResult, pitchCustomResult, pitchDirection, pitchRemarks, nextState: calculatedNextState };
 
         const Toast = Swal.mixin({
             toast: true, position: 'top-end', showConfirmButton: false, timer: 1500, timerProgressBar: true,
@@ -222,7 +293,7 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                 game: game.id,
                 pitcher: parseInt(targetPlayerId, 10),
                 inning: `${inning}回${half}`,
-                batter_name: currentBatterName || '',
+                batter_name: activeBatterLabel || '',
                 outs: outs,
                 runner_state: runnerState,
                 balls: parseInt(balls, 10) || 0,
@@ -249,7 +320,7 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
 
             const newLog = {
                 id: savedItem.id, gameId: game.id, game: game.id, playerId: targetPlayerId, type: entryMode,
-                atBat: entryMode === 'batting' ? `${inning}回${half} ${atBatNumber}` : `${inning}回${half} vs ${currentBatterName||'不明'}`,
+                atBat: entryMode === 'batting' ? `${inning}回${half} ${atBatNumber}` : `${inning}回${half} vs ${activeBatterLabel || '不明'}`,
                 situation: `${outs} ${runnerState} ${balls}-${strikes} ${pitchName}`,
                 result: `${finalResName} ${dirName ? `(${dirName})` : ''}`, shortResult: finalResName, date: new Date().toLocaleDateString('ja-JP'),
                 rawData: rawPayload,
@@ -264,13 +335,19 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                 setHistoryLogs(prev => [newLog, ...prev]);
                 Toast.fire({ icon: 'success', title: 'データベースに記録を保存しました' });
                 setBalls(calculatedNextState.balls); setStrikes(calculatedNextState.strikes); setOuts(calculatedNextState.outs); setRunnerState(calculatedNextState.runnerState);
-                if (entryMode === 'pitching') { setInning(calculatedNextState.inning); setHalf(calculatedNextState.half); setCurrentBatterName(calculatedNextState.currentBatterName); } 
-                else { 
+                if (entryMode === 'pitching') {
+                    setInning(calculatedNextState.inning);
+                    setHalf(calculatedNextState.half);
+                    setBatterOrder(calculatedNextState.batterOrder);
+                    setBatterHand(calculatedNextState.batterHand);
+                    setCurrentBatterName(calculatedNextState.currentBatterName);
+                } else { 
                     setAtBatNumber(calculatedNextState.atBatNumber); 
                     setInning(calculatedNextState.inning); 
                     setHalf(calculatedNextState.half); 
                 }
-                setBatCourse(null); setPitchCourse(null); setPitchSpeed(''); setBatCustomPitch(''); setPitchCustomPitch(''); setBatCustomResult(''); setPitchCustomResult(''); setBatDirection(''); setPitchDirection(''); 
+                // ★ 保存時に備考欄（batRemarks / pitchRemarks）も含めて自動クリア
+                setBatCourse(null); setPitchCourse(null); setPitchSpeed(''); setBatCustomPitch(''); setPitchCustomPitch(''); setBatCustomResult(''); setPitchCustomResult(''); setBatDirection(''); setPitchDirection(''); setBatRemarks(''); setPitchRemarks('');
             }
         } catch (err) {
             Swal.fire('通信エラー', 'データベースへの保存に失敗しました。', 'error');
@@ -307,33 +384,52 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
             setAtBatNumber(rd.atBatNumber || '1打席目'); setBatPitchType(rd.batPitchType || 'ストレート'); setBatCustomPitch(rd.batCustomPitch || '');
             setBatCourse(rd.batCourse || null); setBatResult(rd.batResult || '安打'); setBatCustomResult(rd.batCustomResult || ''); setBatDirection(rd.batDirection || ''); setBatRemarks(rd.batRemarks || '');
         } else {
-            setCurrentBatterName(rd.currentBatterName || '');
+            const parsed = parseBatterLabel(rd.currentBatterName);
+            const editOrder = rd.batterOrder || parsed?.order || 1;
+            const editHand = rd.batterHand || parsed?.hand || '右';
+            setBatterOrder(editOrder);
+            setBatterHand(editHand);
+            setCurrentBatterName(rd.currentBatterName || `${editOrder}番(${editHand})`);
             setPitchType(rd.pitchType || 'ストレート'); setPitchCustomPitch(rd.pitchCustomPitch || ''); setPitchSpeed(rd.pitchSpeed || ''); setPitchCourse(rd.pitchCourse || null); setPitchResult(rd.pitchResult || 'ボール'); setPitchCustomResult(rd.pitchCustomResult || ''); setPitchDirection(rd.pitchDirection || ''); setPitchRemarks(rd.pitchRemarks || '');
         }
     };
 
-    const ButtonGrid = ({ items, selected, onSelect, minW = '68px' }) => (
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${minW}, 1fr))`, gap: '6px' }} className="w-full">
+    // ★ iPadで1画面に収まるようボタン高さをスリム化
+    const ButtonGrid = ({ items, selected, onSelect, minW = '64px' }) => (
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${minW}, 1fr))`, gap: '4px' }} className="w-full">
             {items.map(item => {
                 const val = typeof item === 'string' ? item : item.name;
                 const isSelected = selected === val;
                 return (
-                    <button key={val} type="button" onClick={() => onSelect(isSelected ? '' : val)} className={`py-2 px-1 rounded-xl border flex flex-col items-center justify-center transition-colors w-full min-h-[46px] md:min-h-[50px] shadow-xs ${isSelected ? 'bg-[#0b1c3a] text-white border-[#0b1c3a]' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}>
-                        {typeof item === 'object' && <span className="text-base leading-none mb-1">{item.icon}</span>}
-                        <span className="text-[11px] md:text-xs font-bold leading-tight text-center w-full" style={{ wordBreak: 'keep-all' }}>{val}</span>
+                    <button key={val} type="button" onClick={() => onSelect(isSelected ? '' : val)} className={`py-1.5 px-1 rounded-lg border flex flex-col items-center justify-center transition-colors w-full min-h-[38px] lg:min-h-[40px] shadow-xs ${isSelected ? 'bg-[#0b1c3a] text-white border-[#0b1c3a]' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}>
+                        {typeof item === 'object' && <span className="text-sm leading-none mb-0.5">{item.icon}</span>}
+                        <span className="text-[10px] lg:text-[11px] font-bold leading-tight text-center w-full" style={{ wordBreak: 'keep-all' }}>{val}</span>
                     </button>
                 );
             })}
         </div>
     );
 
-    const StrikeZone = ({ selectedCourse, onSelectCourse }) => {
+    const StrikeZone = ({ selectedCourse, onSelectCourse, batterHand = '右' }) => {
         const gridCells = [10, 11, 12, 13, 14, 15, 1, 2, 3, 16, 17, 4, 5, 6, 18, 19, 7, 8, 9, 20, 21, 22, 23, 24, 25];
+        // ★ キャッチャー視点（捕手目線）：右打者は左がイン/右がアウト、左打者は左がアウト/右がイン
+        const isRightBatter = batterHand !== '左';
+        const leftLabel = isRightBatter ? 'イン' : 'アウト';
+        const rightLabel = isRightBatter ? 'アウト' : 'イン';
+
         return (
-            <div className="flex flex-col items-center w-full max-w-[200px] md:max-w-[235px]">
-                <div className="flex text-[10px] text-slate-500 mb-1 w-full justify-between px-2"><span>イン</span><span className="opacity-50 text-[9px]">(捕手視点)</span><span>アウト</span></div>
+            <div className="flex flex-col items-center w-full max-w-[185px] md:max-w-[205px]">
+                <div className="flex text-xs md:text-sm font-black text-[#0b1c3a] mb-1 w-full justify-between items-center px-1">
+                    <span className={isRightBatter ? 'text-blue-700' : 'text-emerald-700'}>{leftLabel}</span>
+                    <span className="text-[10px] font-bold text-slate-600">(捕手視点・{isRightBatter ? '右打' : '左打'})</span>
+                    <span className={isRightBatter ? 'text-emerald-700' : 'text-blue-700'}>{rightLabel}</span>
+                </div>
                 <div className="flex items-center w-full">
-                    <div className="flex flex-col text-[10px] text-slate-500 justify-between h-[170px] md:h-[210px] py-4 pr-1.5 font-bold"><span>高</span><span>中</span><span>低</span></div>
+                    <div className="flex flex-col text-xs text-[#0b1c3a] justify-between h-[155px] md:h-[175px] py-3 pr-1 font-black">
+                        <span>高</span>
+                        <span>中</span>
+                        <span>低</span>
+                    </div>
                     <div className="relative flex-1 aspect-square w-full">
                         <div className="absolute top-[20%] left-[20%] w-[60%] h-[60%] border-2 border-slate-700 pointer-events-none z-10 rounded-sm" />
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gridTemplateRows: 'repeat(5, 1fr)' }} className="w-full h-full bg-slate-50 border border-slate-300 shadow-inner rounded-xl overflow-hidden">
@@ -341,7 +437,7 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                                 const isStrike = num >= 1 && num <= 9; const isSelected = selectedCourse === num;
                                 return (
                                     <button key={num} type="button" onClick={() => onSelectCourse(selectedCourse === num ? null : num)} className="border border-slate-200 flex items-center justify-center transition-colors hover:bg-slate-200 p-0">
-                                        <div className={`w-6 h-6 md:w-8 md:h-8 rounded-full flex items-center justify-center text-[10px] md:text-xs font-bold transition-all shadow-xs ${isSelected && isStrike ? 'bg-[#0b1c3a] text-white scale-110' : ''} ${isSelected && !isStrike ? 'bg-green-600 text-white scale-110' : ''} ${!isSelected && isStrike ? 'text-slate-700 bg-white border border-slate-300' : ''} ${!isSelected && !isStrike ? 'text-slate-400 bg-slate-100 border border-slate-200' : ''}`}>
+                                        <div className={`w-5 h-5 md:w-7 md:h-7 rounded-full flex items-center justify-center text-[10px] font-bold transition-all shadow-xs ${isSelected && isStrike ? 'bg-[#0b1c3a] text-white scale-110' : ''} ${isSelected && !isStrike ? 'bg-green-600 text-white scale-110' : ''} ${!isSelected && isStrike ? 'text-slate-700 bg-white border border-slate-300' : ''} ${!isSelected && !isStrike ? 'text-slate-400 bg-slate-100 border border-slate-200' : ''}`}>
                                             {num}
                                         </div>
                                     </button>
@@ -350,7 +446,7 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                         </div>
                     </div>
                 </div>
-                <button onClick={() => onSelectCourse(selectedCourse === 'コース不明' ? null : 'コース不明')} className={`mt-2 w-full py-2 border border-slate-300 rounded-xl text-xs font-bold transition-colors shadow-xs ${selectedCourse === 'コース不明' ? 'bg-[#0b1c3a] text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>コース不明</button>
+                <button onClick={() => onSelectCourse(selectedCourse === 'コース不明' ? null : 'コース不明')} className={`mt-1.5 w-full py-1.5 border border-slate-300 rounded-lg text-[11px] font-bold transition-colors shadow-xs ${selectedCourse === 'コース不明' ? 'bg-[#0b1c3a] text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>コース不明</button>
             </div>
         );
     };
@@ -366,7 +462,8 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
 
     const currentPitchCount = displayLogs.length + basePitchCount;
     const currentHits = displayLogs.filter(l => ['ヒット', '安打', '二塁打', '三塁打', '本塁打'].includes(l.shortResult)).length + baseHits;
-    const currentK = displayLogs.filter(l => ['空振り', '見逃し', '三振'].includes(l.shortResult)).length + baseK;
+    // ★ 三振系のみを奪三振としてカウント（通常の空振り・見逃しは除外）
+    const currentK = displayLogs.filter(l => ['空振り三振', '見逃し三振', '三振'].includes(l.shortResult)).length + baseK;
     const currentBB = displayLogs.filter(l => ['四球', '死球'].includes(l.shortResult)).length + baseBB;
 
     const hasRunner1 = ['ランナー1塁', 'ランナー1・2塁', 'ランナー1・3塁', '満塁'].includes(runnerState);
@@ -376,8 +473,8 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
     const renderLogItem = (log) => (
         <div key={log.id} className={`border rounded-lg p-2 text-[10px] flex justify-between items-center shadow-sm bg-white transition-colors ${editingLogId === log.id ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-slate-200 hover:border-slate-300'}`}>
             <div className="flex-1 min-w-0 pr-2">
-                <div className="flex items-center gap-1 mb-1">
-                    <span className="font-black text-[#0b1c3a] text-[10px] lg:text-xs truncate">{log.atBat}</span>
+                <div className="flex items-center gap-1 mb-0.5">
+                    <span className="font-black text-[#0b1c3a] text-[10px] truncate">{log.atBat}</span>
                     <div className="flex gap-1 ml-auto">
                         <button onClick={() => handleEditHistory(log)} className="text-[9px] text-blue-600 hover:bg-blue-100 px-1 py-0.5 rounded font-bold">編集</button>
                         <button onClick={() => handleDeleteHistory(log.id)} className="text-[9px] text-red-500 hover:bg-red-100 px-1 py-0.5 rounded font-bold">削除</button>
@@ -385,140 +482,178 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                 </div>
                 <p className="text-slate-500 text-[8px] truncate font-bold">{log.situation}</p>
             </div>
-            <div className="shrink-0 w-14 lg:w-16 text-center flex flex-col items-center">
-                <span className={`font-black border px-1 py-1 rounded text-[8px] lg:text-[9px] block w-full truncate shadow-sm ${getResultStyle(log.shortResult)}`}>{log.shortResult}</span>
+            <div className="shrink-0 w-14 text-center flex flex-col items-center">
+                <span className={`font-black border px-1 py-0.5 rounded text-[8px] block w-full truncate shadow-sm ${getResultStyle(log.shortResult)}`}>{log.shortResult}</span>
             </div>
         </div>
     );
 
     const renderPitchingForm = () => (
         <div className="flex flex-col h-full bg-slate-100 overflow-hidden w-full relative">
-            {/* サブヘッダー：投手選択・イニング・リアルタイム成績 */}
-            <div className="bg-white px-3 md:px-5 py-2 flex flex-wrap justify-between items-center shadow-xs z-10 border-b border-slate-200 shrink-0 gap-y-1.5">
+            {/* サブヘッダー：コンパクト化 */}
+            <div className="bg-white px-3 md:px-4 py-1.5 flex flex-wrap justify-between items-center shadow-xs z-10 border-b border-slate-200 shrink-0 gap-y-1">
                 <div className="flex items-center gap-2">
-                    <span className="text-[10px] md:text-xs font-bold text-slate-500 whitespace-nowrap">現在の投手</span>
-                    <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border border-blue-300 rounded-lg px-2.5 py-1.5 text-xs md:text-sm font-bold text-blue-700 outline-none focus:border-blue-500 max-w-[160px] sm:max-w-[220px] bg-blue-50/50 shadow-xs cursor-pointer">
+                    <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">投手</span>
+                    <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border border-blue-300 rounded-lg px-2 py-1 text-xs font-bold text-blue-700 outline-none focus:border-blue-500 max-w-[150px] sm:max-w-[200px] bg-blue-50/50 shadow-xs cursor-pointer">
                         <option value="">-- 選択 --</option>
                         {pitcherPlayers.map(p => <option key={p.id} value={p.id}>#{p.number} {p.name}</option>)}
                     </select>
                 </div>
-                <div className="flex flex-wrap gap-4 sm:gap-6 md:gap-8 items-center">
-                    <div className="flex items-center gap-1 sm:border-r border-slate-200 sm:pr-5 md:pr-7">
-                        <span className="text-[10px] text-slate-400 font-bold mr-1 hidden sm:inline">イニング</span>
-                        <select value={inning} onChange={e=>setInning(e.target.value)} className="font-black text-[#0b1c3a] text-lg md:text-2xl bg-transparent outline-none appearance-none cursor-pointer">
+                <div className="flex flex-wrap gap-3 sm:gap-5 items-center">
+                    <div className="flex items-center gap-1 sm:border-r border-slate-200 sm:pr-4">
+                        <span className="text-[10px] text-slate-400 font-bold mr-0.5 hidden sm:inline">回</span>
+                        <select value={inning} onChange={e=>setInning(e.target.value)} className="font-black text-[#0b1c3a] text-base md:text-xl bg-transparent outline-none appearance-none cursor-pointer">
                             {[1,2,3,4,5,6,7,8,9,10,11,12].map(n=><option key={n} value={n}>{n}回</option>)}
                         </select>
-                        <select value={half} onChange={e=>setHalf(e.target.value)} className="font-bold text-slate-600 text-xs md:text-base bg-transparent outline-none appearance-none ml-1 cursor-pointer">
+                        <select value={half} onChange={e=>setHalf(e.target.value)} className="font-bold text-slate-600 text-xs md:text-sm bg-transparent outline-none appearance-none ml-0.5 cursor-pointer">
                             <option>表</option><option>裏</option>
                         </select>
                     </div>
-                    <div className="flex gap-4 sm:gap-5 md:gap-7 items-center">
-                        <div className="flex flex-col items-center"><span className="text-[9px] md:text-[10px] text-slate-400 font-bold">球数</span><span className="text-lg md:text-2xl font-black text-[#0b1c3a] leading-none mt-0.5">{currentPitchCount}</span></div>
-                        <div className="flex flex-col items-center"><span className="text-[9px] md:text-[10px] text-slate-400 font-bold">被安打</span><span className="text-lg md:text-2xl font-black text-slate-700 leading-none mt-0.5">{currentHits}</span></div>
-                        <div className="flex flex-col items-center"><span className="text-[9px] md:text-[10px] text-slate-400 font-bold">奪三振</span><span className="text-lg md:text-2xl font-black text-blue-600 leading-none mt-0.5">{currentK}</span></div>
-                        <div className="flex flex-col items-center"><span className="text-[9px] md:text-[10px] text-slate-400 font-bold">与四死</span><span className="text-lg md:text-2xl font-black text-red-600 leading-none mt-0.5">{currentBB}</span></div>
+                    <div className="flex gap-3 sm:gap-4 items-center">
+                        <div className="flex flex-col items-center"><span className="text-[8px] text-slate-400 font-bold">球数</span><span className="text-base md:text-lg font-black text-[#0b1c3a] leading-none">{currentPitchCount}</span></div>
+                        <div className="flex flex-col items-center"><span className="text-[8px] text-slate-400 font-bold">被安打</span><span className="text-base md:text-lg font-black text-slate-700 leading-none">{currentHits}</span></div>
+                        <div className="flex flex-col items-center"><span className="text-[8px] text-slate-400 font-bold">奪三振</span><span className="text-base md:text-lg font-black text-blue-600 leading-none">{currentK}</span></div>
+                        <div className="flex flex-col items-center"><span className="text-[8px] text-slate-400 font-bold">与四死</span><span className="text-base md:text-lg font-black text-red-600 leading-none">{currentBB}</span></div>
                     </div>
                 </div>
             </div>
 
             <div className={`flex flex-col lg:flex-row flex-1 overflow-hidden w-full ${!targetPlayerId ? 'opacity-40 pointer-events-none' : ''}`}>
                 <div className="flex-1 flex flex-col overflow-hidden bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] bg-slate-50">
-                    <div className="flex-1 overflow-y-auto p-3 md:p-4 flex flex-col items-center hide-scrollbar">
-                        <div className="w-full max-w-[1360px] flex flex-col gap-3 md:gap-4">
-                            {/* 上段：打者・アウト・ランナー・カウント状況 */}
-                            <div className="bg-white px-4 py-3 md:px-5 md:py-3.5 rounded-2xl shadow-xs border border-slate-200 flex flex-wrap justify-between items-center shrink-0 gap-y-3">
-                                <div className="flex flex-col w-1/3 sm:w-[26%] md:w-[24%]">
-                                    <span className="text-[10px] text-slate-500 font-bold mb-1 ml-1">現在の打者</span>
-                                    <input type="text" value={currentBatterName} onChange={e=>setCurrentBatterName(e.target.value)} placeholder="例: 1番 山田" className="border-b-2 border-slate-300 px-2 py-1.5 text-sm md:text-base font-bold text-[#0b1c3a] outline-none w-full bg-slate-50 rounded-t focus:border-[#0b1c3a] transition-colors" />
+                    <div className="flex-1 overflow-y-auto p-2 md:p-2.5 flex flex-col items-center hide-scrollbar">
+                        <div className="w-full max-w-[1400px] flex flex-col gap-2">
+                            {/* 上段：打順(1〜9)・右/左打者・アウト・ランナー・カウント状況 */}
+                            <div className="bg-white px-3 py-2 rounded-xl shadow-xs border border-slate-200 flex flex-wrap justify-between items-center shrink-0 gap-y-2 gap-x-3">
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <div>
+                                        <span className="block text-[9px] text-slate-500 font-bold mb-0.5 ml-0.5">打順</span>
+                                        <div className="flex gap-1">
+                                            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
+                                                <button
+                                                    key={num}
+                                                    type="button"
+                                                    onClick={() => handleSelectOrder(num)}
+                                                    className={`w-7 h-8 rounded-lg font-black text-xs transition-all shadow-xs ${
+                                                        batterOrder === num
+                                                            ? 'bg-[#0b1c3a] text-white scale-105'
+                                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
+                                                    }`}
+                                                >
+                                                    {num}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <span className="block text-[9px] text-slate-500 font-bold mb-0.5 ml-0.5">打席(左右)</span>
+                                        <div className="flex gap-1">
+                                            {['右', '左'].map((hand) => (
+                                                <button
+                                                    key={hand}
+                                                    type="button"
+                                                    onClick={() => handleSelectHand(hand)}
+                                                    className={`px-2.5 h-8 rounded-lg font-black text-xs transition-all shadow-xs ${
+                                                        batterHand === hand
+                                                            ? hand === '右'
+                                                                ? 'bg-blue-600 text-white'
+                                                                : 'bg-emerald-600 text-white'
+                                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
+                                                    }`}
+                                                >
+                                                    {hand}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
                                 </div>
-                                <div className="flex items-center justify-evenly w-2/3 sm:w-[36%] md:w-[36%] gap-3">
+
+                                <div className="flex items-center justify-evenly gap-4">
                                     <div className="flex flex-col items-center cursor-pointer group" onClick={() => { let o = parseInt(outs.replace('アウト','')); setOuts(((o + 1) % 3) + 'アウト'); }}>
-                                        <span className="text-[10px] text-slate-500 font-bold mb-1 group-hover:text-blue-500 transition-colors">アウト <span className="text-[8px] font-normal hidden sm:inline">(タップ)</span></span>
-                                        <span className="text-2xl md:text-3xl font-black text-[#0b1c3a] leading-none">{outs.replace('アウト','')}</span>
+                                        <span className="text-[9px] text-slate-500 font-bold mb-0.5 group-hover:text-blue-500 transition-colors">アウト</span>
+                                        <span className="text-xl md:text-2xl font-black text-[#0b1c3a] leading-none">{outs.replace('アウト','')}</span>
                                     </div>
                                     <div className="flex flex-col items-center cursor-pointer group" onClick={() => { const nextIndex = (runnerStatesList.indexOf(runnerState) + 1) % runnerStatesList.length; setRunnerState(runnerStatesList[nextIndex]); }}>
-                                        <span className="text-[10px] text-slate-500 font-bold mb-1.5 group-hover:text-blue-500 transition-colors">ランナー <span className="text-[8px] font-normal hidden sm:inline">(タップ)</span></span>
-                                        <div className="relative w-7 h-7 md:w-9 md:h-9 transform rotate-45 border-2 border-slate-400 bg-white">
-                                            {hasRunner2 && <div className="absolute top-0 left-0 w-3 h-3 -mt-1.5 -ml-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
-                                            {hasRunner3 && <div className="absolute bottom-0 left-0 w-3 h-3 -mb-1.5 -ml-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
-                                            {hasRunner1 && <div className="absolute top-0 right-0 w-3 h-3 -mt-1.5 -mr-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                        <span className="text-[9px] text-slate-500 font-bold mb-1 group-hover:text-blue-500 transition-colors">ランナー</span>
+                                        <div className="relative w-6 h-6 transform rotate-45 border-2 border-slate-400 bg-white">
+                                            {hasRunner2 && <div className="absolute top-0 left-0 w-2.5 h-2.5 -mt-1 -ml-1 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                            {hasRunner3 && <div className="absolute bottom-0 left-0 w-2.5 h-2.5 -mb-1 -ml-1 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                            {hasRunner1 && <div className="absolute top-0 right-0 w-2.5 h-2.5 -mt-1 -mr-1 rounded-full bg-emerald-500 shadow-xs"></div>}
                                         </div>
                                     </div>
                                 </div>
-                                <div className="flex flex-col items-center w-full sm:w-[38%] md:w-[34%] sm:border-l border-slate-200 sm:pl-5 pt-2 sm:pt-0 border-t sm:border-t-0">
-                                    <div className="flex items-center gap-6 md:gap-8 justify-center sm:justify-start w-full">
-                                        <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setBalls(String((parseInt(balls) + 1) % 4))}>
-                                            <span className="font-black text-green-600 text-xl md:text-3xl">B</span>
-                                            <div className="flex gap-1.5">{[1,2,3].map(n => <div key={n} className={`w-4 h-4 md:w-5 md:h-5 rounded-full border-2 border-green-600 ${parseInt(balls) >= n ? 'bg-green-500' : 'bg-transparent'}`}></div>)}</div>
-                                        </div>
-                                        <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setStrikes(String((parseInt(strikes) + 1) % 3))}>
-                                            <span className="font-black text-yellow-500 text-xl md:text-3xl">S</span>
-                                            <div className="flex gap-1.5">{[1,2].map(n => <div key={n} className={`w-4 h-4 md:w-5 md:h-5 rounded-full border-2 border-yellow-500 ${parseInt(strikes) >= n ? 'bg-yellow-400' : 'bg-transparent'}`}></div>)}</div>
-                                        </div>
+
+                                <div className="flex items-center gap-4 sm:border-l border-slate-200 sm:pl-4 pt-1 sm:pt-0 border-t sm:border-t-0 w-full sm:w-auto justify-center">
+                                    <div className="flex items-center gap-1.5 cursor-pointer group" onClick={() => setBalls(String((parseInt(balls) + 1) % 4))}>
+                                        <span className="font-black text-green-600 text-lg md:text-2xl">B</span>
+                                        <div className="flex gap-1">{[1,2,3].map(n => <div key={n} className={`w-3.5 h-3.5 md:w-4 md:h-4 rounded-full border-2 border-green-600 ${parseInt(balls) >= n ? 'bg-green-500' : 'bg-transparent'}`}></div>)}</div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 cursor-pointer group" onClick={() => setStrikes(String((parseInt(strikes) + 1) % 3))}>
+                                        <span className="font-black text-yellow-500 text-lg md:text-2xl">S</span>
+                                        <div className="flex gap-1">{[1,2].map(n => <div key={n} className={`w-3.5 h-3.5 md:w-4 md:h-4 rounded-full border-2 border-yellow-500 ${parseInt(strikes) >= n ? 'bg-yellow-400' : 'bg-transparent'}`}></div>)}</div>
                                     </div>
                                 </div>
                             </div>
 
-                            {/* ★ 縦向き（xl未満）は上下2段フルワイドで画面下まで余白なし、横向き（xl以上）は左右2カラム */}
-                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 w-full items-start">
-                                {/* ブロック1：1 球種 ＋ 2 コースと球速（iPad縦向きでは左右並列・横向きでは上下） */}
-                                <div className="bg-white rounded-2xl shadow-xs border border-slate-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 overflow-hidden">
-                                    <div className="p-3.5 md:p-4 border-b md:border-b-0 md:border-r xl:border-r-0 xl:border-b border-slate-100 flex flex-col justify-center">
-                                        <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2.5"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">1</span> 球種</h3>
-                                        <ButtonGrid items={pitchTypes} selected={pitchType} onSelect={setPitchType} minW="72px" />
-                                        {pitchType === 'その他' && <input type="text" placeholder="球種名を入力..." value={pitchCustomPitch} onChange={e=>setPitchCustomPitch(e.target.value)} className="mt-2 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50" />}
+                            {/* ★ iPad横向き（lg以上）から左右2カラムにして、スクロールなしで1画面に全項目を収める */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 w-full items-start">
+                                {/* ブロック1：1 球種 ＋ 2 コースと球速 */}
+                                <div className="bg-white rounded-xl shadow-xs border border-slate-200 flex flex-col overflow-hidden">
+                                    <div className="p-2.5 border-b border-slate-100 flex flex-col">
+                                        <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">1</span> 球種</h3>
+                                        <ButtonGrid items={pitchTypes} selected={pitchType} onSelect={setPitchType} minW="64px" />
+                                        {pitchType === 'その他' && <input type="text" placeholder="球種名を入力..." value={pitchCustomPitch} onChange={e=>setPitchCustomPitch(e.target.value)} className="mt-1.5 w-full border border-slate-300 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50" />}
                                     </div>
-                                    <div className="p-3.5 md:p-4 flex flex-col bg-slate-50/70">
-                                        <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">2</span> コースと球速 <span className="text-[9px] font-normal text-slate-400 ml-1">(見逃し・空振り時も入力)</span></h3>
-                                        <div className="flex flex-row justify-center items-center gap-4 md:gap-6 w-full py-1 my-auto">
-                                            <StrikeZone selectedCourse={pitchCourse} onSelectCourse={setPitchCourse} />
-                                            <div className="flex flex-col items-center justify-center gap-2.5 bg-white px-4 md:px-5 py-4 md:py-5 rounded-xl border border-slate-200 shadow-xs min-w-[120px] md:min-w-[140px]">
-                                                <span className="text-[10px] md:text-xs font-bold text-slate-500">球速</span>
-                                                <div className="flex items-end border-b-2 md:border-b-4 border-[#0b1c3a] pb-1 w-24 justify-center">
-                                                    <input type="number" value={pitchSpeed} onChange={e=>setPitchSpeed(e.target.value)} className="w-16 md:w-20 text-2xl md:text-3xl font-black text-center outline-none text-[#0b1c3a] bg-transparent" placeholder="-" />
-                                                    <span className="text-[10px] font-bold text-slate-400 mb-0.5">km/h</span>
+                                    <div className="p-2.5 flex flex-col bg-slate-50/70">
+                                        <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">2</span> コースと球速 <span className="text-[9px] font-normal text-slate-400 ml-1">(見逃し・空振り時も入力)</span></h3>
+                                        <div className="flex flex-row justify-center items-center gap-3 md:gap-4 w-full py-0.5 my-auto">
+                                            <StrikeZone selectedCourse={pitchCourse} onSelectCourse={setPitchCourse} batterHand={batterHand} />
+                                            <div className="flex flex-col items-center justify-center gap-2 bg-white px-3 py-3 rounded-xl border border-slate-200 shadow-xs min-w-[105px] md:min-w-[120px]">
+                                                <span className="text-[10px] font-bold text-slate-500">球速</span>
+                                                <div className="flex items-end border-b-2 border-[#0b1c3a] pb-0.5 w-20 justify-center">
+                                                    <input type="number" value={pitchSpeed} onChange={e=>setPitchSpeed(e.target.value)} className="w-14 text-xl md:text-2xl font-black text-center outline-none text-[#0b1c3a] bg-transparent" placeholder="-" />
+                                                    <span className="text-[9px] font-bold text-slate-400 mb-0.5">km/h</span>
                                                 </div>
-                                                <button onClick={()=>setPitchSpeed('')} className="text-[10px] md:text-xs bg-slate-100 hover:bg-slate-200 text-slate-500 px-4 py-1.5 rounded-lg font-bold transition-colors mt-1 w-full whitespace-nowrap">クリア</button>
+                                                <button onClick={()=>setPitchSpeed('')} className="text-[10px] bg-slate-100 hover:bg-slate-200 text-slate-500 px-3 py-1 rounded-lg font-bold transition-colors w-full whitespace-nowrap">クリア</button>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
 
                                 {/* ブロック2：3 投球結果 ＋ 打球方向 ＋ 4 備考 */}
-                                <div className="bg-white rounded-2xl shadow-xs border border-slate-200 flex flex-col">
-                                    <div className="p-3.5 md:p-4 flex flex-col gap-3.5">
+                                <div className="bg-white rounded-xl shadow-xs border border-slate-200 flex flex-col">
+                                    <div className="p-2.5 flex flex-col gap-2">
                                         <div>
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">3</span> 投球結果</h3>
-                                            <ButtonGrid items={pitchResultsData} selected={pitchResult} onSelect={setPitchResult} minW="74px" />
-                                            {pitchResult === 'その他' && <input type="text" placeholder="結果を入力..." value={pitchCustomResult} onChange={e=>setPitchCustomResult(e.target.value)} className="mt-2 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50" />}
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">3</span> 投球結果</h3>
+                                            <ButtonGrid items={pitchResultsData} selected={pitchResult} onSelect={setPitchResult} minW="64px" />
+                                            {pitchResult === 'その他' && <input type="text" placeholder="結果を入力..." value={pitchCustomResult} onChange={e=>setPitchCustomResult(e.target.value)} className="mt-1.5 w-full border border-slate-300 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50" />}
                                         </div>
-                                        <div className="pt-2.5 border-t border-slate-100">
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2">打球方向 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
-                                            <ButtonGrid items={batHitDirections} selected={pitchDirection} onSelect={setPitchDirection} minW="68px" />
+                                        <div className="pt-2 border-t border-slate-100">
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1">打球方向 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
+                                            <ButtonGrid items={batHitDirections} selected={pitchDirection} onSelect={setPitchDirection} minW="60px" />
                                         </div>
-                                        <div className="pt-2.5 border-t border-slate-100">
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">4</span> 備考 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
-                                            <input type="text" value={pitchRemarks} onChange={e=>setPitchRemarks(e.target.value)} placeholder="特記事項（例：ワンバウンド 等）" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs md:text-sm outline-none focus:border-[#0b1c3a] bg-slate-50" />
+                                        <div className="pt-2 border-t border-slate-100">
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">4</span> 備考 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
+                                            <input type="text" value={pitchRemarks} onChange={e=>setPitchRemarks(e.target.value)} placeholder="特記事項（例：ワンバウンド 等）" className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-slate-50" />
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="h-32 w-full lg:hidden shrink-0"></div>
+                        <div className="h-28 w-full lg:hidden shrink-0"></div>
                     </div>
 
-                    {/* iPad・PC用：常時画面下部に固定される保存バー */}
-                    <div className="hidden lg:flex px-5 py-3 bg-white border-t border-slate-300 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] justify-between items-center shrink-0 z-20">
-                        <div className="text-xs font-bold text-slate-500">
-                            {editingLogId ? <span className="text-blue-600">✏️ 履歴編集中（内容を変更して更新を押してください）</span> : <span>選択中: <strong className="text-[#0b1c3a]">{pitchType}</strong> ／ <strong className="text-[#0b1c3a]">{pitchResult || '未選択'}</strong></span>}
+                    {/* iPad・PC用：スリム化した下部固定保存バー */}
+                    <div className="hidden lg:flex px-4 py-2 bg-white border-t border-slate-300 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] justify-between items-center shrink-0 z-20">
+                        <div className="text-[11px] font-bold text-slate-500">
+                            {editingLogId ? <span className="text-blue-600">✏️ 履歴編集中（内容を変更して更新を押してください）</span> : <span>選択中: <strong className="text-[#0b1c3a]">{batterOrder}番({batterHand})</strong> ／ <strong className="text-[#0b1c3a]">{pitchType}</strong> ／ <strong className="text-[#0b1c3a]">{pitchResult || '未選択'}</strong></span>}
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                             {!editingLogId && (
-                                <button type="button" onClick={handleClear} className="bg-slate-100 border border-slate-300 text-slate-600 px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-200 transition-colors">
+                                <button type="button" onClick={handleClear} className="bg-slate-100 border border-slate-300 text-slate-600 px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-200 transition-colors">
                                     クリア
                                 </button>
                             )}
-                            <button type="button" onClick={handleSave} className={`${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white px-8 py-2.5 rounded-xl text-sm font-black shadow-md transition-transform transform active:scale-95 flex items-center justify-center gap-2`}>
+                            <button type="button" onClick={handleSave} className={`${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white px-6 py-2 rounded-lg text-xs font-black shadow-md transition-transform transform active:scale-95 flex items-center justify-center gap-1.5`}>
                                 <span>{editingLogId ? '✏️ 履歴を更新する' : '💾 記録を保存する'}</span>
                             </button>
                         </div>
@@ -526,18 +661,18 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                 </div>
 
                 {/* 右側：投球履歴サイドバー */}
-                <div className="hidden lg:flex w-[230px] xl:w-[270px] bg-white border-l border-slate-300 flex-col shrink-0 z-20 shadow-[-4px_0_15px_rgba(0,0,0,0.05)] h-full">
-                    <div className="p-3 border-b border-slate-200 bg-slate-50 shrink-0 flex justify-between items-center">
-                        <h4 className="text-xs font-bold text-[#0b1c3a] border-l-4 border-[#0b1c3a] pl-2 truncate">{selectedPlayerName ? `${selectedPlayerName}の履歴` : '投球履歴'} ({displayLogs.length}件)</h4>
+                <div className="hidden lg:flex w-[200px] xl:w-[240px] bg-white border-l border-slate-300 flex-col shrink-0 z-20 shadow-[-4px_0_15px_rgba(0,0,0,0.05)] h-full">
+                    <div className="p-2.5 border-b border-slate-200 bg-slate-50 shrink-0 flex justify-between items-center">
+                        <h4 className="text-[11px] font-bold text-[#0b1c3a] border-l-4 border-[#0b1c3a] pl-2 truncate">{selectedPlayerName ? `${selectedPlayerName}の履歴` : '投球履歴'} ({displayLogs.length}件)</h4>
                     </div>
-                    <div className="flex-1 overflow-y-auto p-2.5 hide-scrollbar bg-slate-50/50">
+                    <div className="flex-1 overflow-y-auto p-2 hide-scrollbar bg-slate-50/50">
                         {displayLogs.length === 0 ? (
                             <div className="flex flex-col items-center justify-center h-full text-slate-400 opacity-60">
-                                <span className="text-3xl mb-2">📋</span>
+                                <span className="text-2xl mb-1">📋</span>
                                 <p className="text-[10px] font-bold">まだ履歴がありません</p>
                             </div>
                         ) : (
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 {visibleLogs.map(renderLogItem)}
                             </div>
                         )}
@@ -554,20 +689,20 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
 
     const renderBattingForm = () => (
         <div className="flex flex-col h-full bg-slate-100 overflow-hidden w-full relative">
-            <div className="bg-blue-50 px-3 md:px-5 py-2 flex flex-wrap justify-between items-center shadow-xs z-10 border-b border-blue-200 shrink-0 gap-2">
+            <div className="bg-blue-50 px-3 md:px-4 py-1.5 flex flex-wrap justify-between items-center shadow-xs z-10 border-b border-blue-200 shrink-0 gap-2">
                 <div className="flex items-center gap-2">
-                    <span className="text-[10px] md:text-xs font-bold text-slate-500 whitespace-nowrap">現在の打者</span>
-                    <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border border-blue-300 rounded-lg px-2.5 py-1.5 text-xs md:text-sm font-bold text-blue-700 outline-none focus:border-blue-500 max-w-[160px] sm:max-w-[220px] bg-white shadow-xs cursor-pointer">
+                    <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">打者</span>
+                    <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border border-blue-300 rounded-lg px-2 py-1 text-xs font-bold text-blue-700 outline-none focus:border-blue-500 max-w-[150px] sm:max-w-[200px] bg-white shadow-xs cursor-pointer">
                         <option value="">-- 選択 --</option>
                         {activePlayers.map(p => <option key={p.id} value={p.id}>#{p.number} {p.name}</option>)}
                     </select>
                 </div>
                 <div className="flex items-center gap-1 pr-1">
-                    <span className="text-[10px] text-slate-400 font-bold mr-1 hidden sm:inline">イニング</span>
-                    <select value={inning} onChange={e=>setInning(e.target.value)} className="font-black text-[#0b1c3a] text-lg md:text-xl bg-transparent outline-none appearance-none cursor-pointer">
+                    <span className="text-[10px] text-slate-400 font-bold mr-0.5 hidden sm:inline">回</span>
+                    <select value={inning} onChange={e=>setInning(e.target.value)} className="font-black text-[#0b1c3a] text-base md:text-lg bg-transparent outline-none appearance-none cursor-pointer">
                         {[1,2,3,4,5,6,7,8,9,10,11,12].map(n=><option key={n} value={n}>{n}回</option>)}
                     </select>
-                    <select value={half} onChange={e=>setHalf(e.target.value)} className="font-bold text-slate-600 text-xs md:text-base bg-transparent outline-none appearance-none ml-1 cursor-pointer">
+                    <select value={half} onChange={e=>setHalf(e.target.value)} className="font-bold text-slate-600 text-xs md:text-sm bg-transparent outline-none appearance-none ml-0.5 cursor-pointer">
                         <option>表</option><option>裏</option>
                     </select>
                 </div>
@@ -575,114 +710,114 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
 
             <div className={`flex flex-col lg:flex-row flex-1 overflow-hidden w-full ${!targetPlayerId ? 'opacity-40 pointer-events-none' : ''}`}>
                 <div className="flex-1 flex flex-col overflow-hidden bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] bg-slate-50">
-                    <div className="flex-1 overflow-y-auto p-3 md:p-4 flex flex-col items-center hide-scrollbar">
-                        <div className="w-full max-w-[1360px] flex flex-col gap-3 md:gap-4">
-                            <div className="bg-white px-4 py-3 md:px-5 md:py-3.5 w-full rounded-2xl shadow-xs border border-slate-200 flex flex-wrap justify-between items-center shrink-0 gap-y-3">
-                                <div className="flex w-full sm:w-auto justify-between sm:justify-start gap-4 sm:gap-8 items-center border-b sm:border-b-0 border-slate-100 pb-2 sm:pb-0">
-                                    <div className="flex flex-col w-[30%] sm:w-[130px]">
-                                        <span className="text-[10px] text-slate-500 font-bold mb-1 ml-1">打席</span>
-                                        <select value={atBatNumber} onChange={e=>setAtBatNumber(e.target.value)} className="border-b-2 border-slate-300 px-1 py-1 text-sm md:text-base font-bold text-[#0b1c3a] outline-none w-full bg-slate-50 rounded-t focus:border-[#0b1c3a] transition-colors cursor-pointer text-center">
+                    <div className="flex-1 overflow-y-auto p-2 md:p-2.5 flex flex-col items-center hide-scrollbar">
+                        <div className="w-full max-w-[1400px] flex flex-col gap-2">
+                            <div className="bg-white px-3 py-2 w-full rounded-xl shadow-xs border border-slate-200 flex flex-wrap justify-between items-center shrink-0 gap-y-2">
+                                <div className="flex w-full sm:w-auto justify-between sm:justify-start gap-4 items-center border-b sm:border-b-0 border-slate-100 pb-1.5 sm:pb-0">
+                                    <div className="flex flex-col w-[30%] sm:w-[120px]">
+                                        <span className="text-[9px] text-slate-500 font-bold mb-0.5 ml-1">打席</span>
+                                        <select value={atBatNumber} onChange={e=>setAtBatNumber(e.target.value)} className="border-b-2 border-slate-300 px-1 py-0.5 text-xs md:text-sm font-bold text-[#0b1c3a] outline-none w-full bg-slate-50 rounded-t focus:border-[#0b1c3a] transition-colors cursor-pointer text-center">
                                             {['1打席目', '2打席目', '3打席目', '4打席目', '5打席目', '6打席目以上'].map(n=><option key={n} value={n}>{n}</option>)}
                                         </select>
                                     </div>
                                     <div className="flex flex-col items-center w-[30%] sm:w-auto cursor-pointer group" onClick={() => { let o = parseInt(outs.replace('アウト','')); setOuts(((o + 1) % 3) + 'アウト'); }}>
-                                        <span className="text-[10px] text-slate-500 font-bold mb-1 group-hover:text-blue-500 transition-colors">アウト <span className="text-[8px] font-normal hidden sm:inline">(タップ)</span></span>
-                                        <span className="text-2xl md:text-3xl font-black text-[#0b1c3a] leading-none">{outs.replace('アウト','')}</span>
+                                        <span className="text-[9px] text-slate-500 font-bold mb-0.5 group-hover:text-blue-500 transition-colors">アウト</span>
+                                        <span className="text-xl md:text-2xl font-black text-[#0b1c3a] leading-none">{outs.replace('アウト','')}</span>
                                     </div>
                                     <div className="flex flex-col items-center w-[30%] sm:w-auto cursor-pointer group" onClick={() => { const nextIndex = (runnerStatesList.indexOf(runnerState) + 1) % runnerStatesList.length; setRunnerState(runnerStatesList[nextIndex]); }}>
-                                        <span className="text-[10px] text-slate-500 font-bold mb-1.5 group-hover:text-blue-500 transition-colors">ランナー <span className="text-[8px] font-normal hidden sm:inline">(タップ)</span></span>
-                                        <div className="relative w-7 h-7 md:w-8 md:h-8 transform rotate-45 border-2 border-slate-400 bg-white">
-                                            {hasRunner2 && <div className="absolute top-0 left-0 w-3 h-3 -mt-1.5 -ml-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
-                                            {hasRunner3 && <div className="absolute bottom-0 left-0 w-3 h-3 -mb-1.5 -ml-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
-                                            {hasRunner1 && <div className="absolute top-0 right-0 w-3 h-3 -mt-1.5 -mr-1.5 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                        <span className="text-[9px] text-slate-500 font-bold mb-1 group-hover:text-blue-500 transition-colors">ランナー</span>
+                                        <div className="relative w-6 h-6 transform rotate-45 border-2 border-slate-400 bg-white">
+                                            {hasRunner2 && <div className="absolute top-0 left-0 w-2.5 h-2.5 -mt-1 -ml-1 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                            {hasRunner3 && <div className="absolute bottom-0 left-0 w-2.5 h-2.5 -mb-1 -ml-1 rounded-full bg-emerald-500 shadow-xs"></div>}
+                                            {hasRunner1 && <div className="absolute top-0 right-0 w-2.5 h-2.5 -mt-1 -mr-1 rounded-full bg-emerald-500 shadow-xs"></div>}
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="flex w-full sm:w-auto flex-col items-center sm:items-start sm:border-l border-slate-200 sm:pl-6 pt-1 sm:pt-0">
-                                    <div className="flex items-center gap-6 md:gap-8 w-full justify-center sm:justify-start">
-                                        <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setBalls(String((parseInt(balls) + 1) % 4))}>
-                                            <span className="font-black text-green-600 text-xl md:text-3xl">B</span>
-                                            <div className="flex gap-1.5">{[1,2,3].map(n => <div key={n} className={`w-4 h-4 md:w-5 md:h-5 rounded-full border-2 border-green-600 ${parseInt(balls) >= n ? 'bg-green-500' : 'bg-transparent'}`}></div>)}</div>
+                                <div className="flex w-full sm:w-auto flex-col items-center sm:items-start sm:border-l border-slate-200 sm:pl-5 pt-1 sm:pt-0">
+                                    <div className="flex items-center gap-5 w-full justify-center sm:justify-start">
+                                        <div className="flex items-center gap-1.5 cursor-pointer group" onClick={() => setBalls(String((parseInt(balls) + 1) % 4))}>
+                                            <span className="font-black text-green-600 text-lg md:text-2xl">B</span>
+                                            <div className="flex gap-1">{[1,2,3].map(n => <div key={n} className={`w-3.5 h-3.5 md:w-4 md:h-4 rounded-full border-2 border-green-600 ${parseInt(balls) >= n ? 'bg-green-500' : 'bg-transparent'}`}></div>)}</div>
                                         </div>
-                                        <div className="flex items-center gap-2 cursor-pointer group" onClick={() => setStrikes(String((parseInt(strikes) + 1) % 3))}>
-                                            <span className="font-black text-yellow-500 text-xl md:text-3xl">S</span>
-                                            <div className="flex gap-1.5">{[1,2].map(n => <div key={n} className={`w-4 h-4 md:w-5 md:h-5 rounded-full border-2 border-yellow-500 ${parseInt(strikes) >= n ? 'bg-yellow-400' : 'bg-transparent'}`}></div>)}</div>
+                                        <div className="flex items-center gap-1.5 cursor-pointer group" onClick={() => setStrikes(String((parseInt(strikes) + 1) % 3))}>
+                                            <span className="font-black text-yellow-500 text-lg md:text-2xl">S</span>
+                                            <div className="flex gap-1">{[1,2].map(n => <div key={n} className={`w-3.5 h-3.5 md:w-4 md:h-4 rounded-full border-2 border-yellow-500 ${parseInt(strikes) >= n ? 'bg-yellow-400' : 'bg-transparent'}`}></div>)}</div>
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 w-full items-start">
-                                <div className="bg-white rounded-2xl shadow-xs border border-slate-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 overflow-hidden">
-                                    <div className="p-3.5 md:p-4 border-b md:border-b-0 md:border-r xl:border-r-0 xl:border-b border-slate-100 flex flex-col justify-center">
-                                        <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2.5"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">1</span> 球種 <span className="text-[9px] font-normal text-slate-400 ml-1">(投手が投げた球)</span></h3>
-                                        <ButtonGrid items={pitchTypes} selected={batPitchType} onSelect={setBatPitchType} minW="72px" />
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 w-full items-start">
+                                <div className="bg-white rounded-xl shadow-xs border border-slate-200 flex flex-col overflow-hidden">
+                                    <div className="p-2.5 border-b border-slate-100 flex flex-col">
+                                        <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">1</span> 球種 <span className="text-[9px] font-normal text-slate-400 ml-1">(投手が投げた球)</span></h3>
+                                        <ButtonGrid items={pitchTypes} selected={batPitchType} onSelect={setBatPitchType} minW="64px" />
                                         {batPitchType === 'その他' && (
-                                            <input type="text" value={batCustomPitch} onChange={e => setBatCustomPitch(e.target.value)} placeholder="球種名を入力..." className="mt-2 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50"/>
+                                            <input type="text" value={batCustomPitch} onChange={e => setBatCustomPitch(e.target.value)} placeholder="球種名を入力..." className="mt-1.5 w-full border border-slate-300 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50"/>
                                         )}
                                     </div>
-                                    <div className="p-3.5 md:p-4 flex flex-col bg-slate-50/70">
-                                        <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">2</span> コース <span className="text-[10px] font-normal text-slate-400 ml-1">(見逃し・空振り時も入力)</span></h3>
-                                        <div className="flex items-center justify-center bg-white p-3 rounded-xl border border-slate-200 shadow-xs my-auto">
+                                    <div className="p-2.5 flex flex-col bg-slate-50/70">
+                                        <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">2</span> コース <span className="text-[9px] font-normal text-slate-400 ml-1">(見逃し・空振り時も入力)</span></h3>
+                                        <div className="flex items-center justify-center bg-white p-2 rounded-xl border border-slate-200 shadow-xs my-auto">
                                             <StrikeZone selectedCourse={batCourse} onSelectCourse={setBatCourse} />
                                         </div>
                                     </div>
                                 </div>
 
-                                <div className="bg-white rounded-2xl shadow-xs border border-slate-200 flex flex-col">
-                                    <div className="p-3.5 md:p-4 flex flex-col gap-3.5">
+                                <div className="bg-white rounded-xl shadow-xs border border-slate-200 flex flex-col">
+                                    <div className="p-2.5 flex flex-col gap-2">
                                         <div>
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">3</span> 打撃結果</h3>
-                                            <ButtonGrid items={batResultsData} selected={batResult} onSelect={setBatResult} minW="74px" />
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">3</span> 打撃結果</h3>
+                                            <ButtonGrid items={batResultsData} selected={batResult} onSelect={setBatResult} minW="64px" />
                                             {batResult === 'その他' && (
-                                                <input type="text" value={batCustomResult} onChange={e => setBatCustomResult(e.target.value)} placeholder="打撃結果を入力..." className="mt-2 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50"/>
+                                                <input type="text" value={batCustomResult} onChange={e => setBatCustomResult(e.target.value)} placeholder="打撃結果を入力..." className="mt-1.5 w-full border border-slate-300 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#0b1c3a] bg-blue-50/50"/>
                                             )}
                                         </div>
-                                        <div className="pt-2.5 border-t border-slate-100">
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-2">打球方向</h3>
-                                            <ButtonGrid items={batHitDirections} selected={batDirection} onSelect={setBatDirection} minW="68px" />
+                                        <div className="pt-2 border-t border-slate-100">
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1">打球方向</h3>
+                                            <ButtonGrid items={batHitDirections} selected={batDirection} onSelect={setBatDirection} minW="60px" />
                                         </div>
-                                        <div className="pt-2.5 border-t border-slate-100">
-                                            <h3 className="font-black text-[#0b1c3a] text-xs md:text-sm mb-1.5"><span className="bg-[#0b1c3a] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px] mr-1.5">4</span> 備考 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
-                                            <input type="text" value={batRemarks} onChange={e=>setBatRemarks(e.target.value)} placeholder="特記事項（例：詰まった等）" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs md:text-sm outline-none focus:border-[#0b1c3a] bg-slate-50 transition-colors" />
+                                        <div className="pt-2 border-t border-slate-100">
+                                            <h3 className="font-black text-[#0b1c3a] text-[11px] md:text-xs mb-1"><span className="bg-[#0b1c3a] text-white rounded-full w-4 h-4 inline-flex items-center justify-center text-[9px] mr-1">4</span> 備考 <span className="text-[9px] font-normal text-slate-400 ml-1">(任意)</span></h3>
+                                            <input type="text" value={batRemarks} onChange={e=>setBatRemarks(e.target.value)} placeholder="特記事項（例：詰まった等）" className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-[#0b1c3a] bg-slate-50 transition-colors" />
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="h-32 w-full lg:hidden shrink-0"></div>
+                        <div className="h-28 w-full lg:hidden shrink-0"></div>
                     </div>
 
-                    <div className="hidden lg:flex px-5 py-3 bg-white border-t border-slate-300 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] justify-between items-center shrink-0 z-20">
-                        <div className="text-xs font-bold text-slate-500">
+                    <div className="hidden lg:flex px-4 py-2 bg-white border-t border-slate-300 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] justify-between items-center shrink-0 z-20">
+                        <div className="text-[11px] font-bold text-slate-500">
                             {editingLogId ? <span className="text-blue-600">✏️ 履歴編集中（内容を変更して更新を押してください）</span> : <span>選択中: <strong className="text-[#0b1c3a]">{atBatNumber}</strong> ／ <strong className="text-[#0b1c3a]">{batResult || '未選択'}</strong></span>}
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                             {!editingLogId && (
-                                <button type="button" onClick={handleClear} className="bg-slate-100 border border-slate-300 text-slate-600 px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-200 transition-colors">
+                                <button type="button" onClick={handleClear} className="bg-slate-100 border border-slate-300 text-slate-600 px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-200 transition-colors">
                                     クリア
                                 </button>
                             )}
-                            <button type="button" onClick={handleSave} className={`${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white px-8 py-2.5 rounded-xl text-sm font-black shadow-md transition-transform transform active:scale-95 flex items-center justify-center gap-2`}>
+                            <button type="button" onClick={handleSave} className={`${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white px-6 py-2 rounded-lg text-xs font-black shadow-md transition-transform transform active:scale-95 flex items-center justify-center gap-1.5`}>
                                 <span>{editingLogId ? '✏️ 履歴を更新する' : '💾 記録を保存する'}</span>
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <div className="hidden lg:flex w-[230px] xl:w-[270px] bg-white border-l border-slate-300 flex-col shrink-0 z-20 shadow-[-4px_0_15px_rgba(0,0,0,0.05)] h-full">
-                    <div className="p-3 border-b border-slate-200 bg-slate-50 shrink-0 flex justify-between items-center">
-                        <h4 className="text-xs font-bold text-[#0b1c3a] border-l-4 border-[#0b1c3a] pl-2 truncate">{selectedPlayerName ? `${selectedPlayerName}の履歴` : '履歴'} ({displayLogs.length}件)</h4>
+                <div className="hidden lg:flex w-[200px] xl:w-[240px] bg-white border-l border-slate-300 flex-col shrink-0 z-20 shadow-[-4px_0_15px_rgba(0,0,0,0.05)] h-full">
+                    <div className="p-2.5 border-b border-slate-200 bg-slate-50 shrink-0 flex justify-between items-center">
+                        <h4 className="text-[11px] font-bold text-[#0b1c3a] border-l-4 border-[#0b1c3a] pl-2 truncate">{selectedPlayerName ? `${selectedPlayerName}の履歴` : '履歴'} ({displayLogs.length}件)</h4>
                     </div>
-                    <div className="flex-1 overflow-y-auto p-2.5 hide-scrollbar bg-slate-50/50">
+                    <div className="flex-1 overflow-y-auto p-2 hide-scrollbar bg-slate-50/50">
                         {displayLogs.length === 0 ? (
                             <div className="flex flex-col items-center justify-center h-full text-slate-400 opacity-60">
-                                <span className="text-3xl mb-2">📋</span>
+                                <span className="text-2xl mb-1">📋</span>
                                 <p className="text-[10px] font-bold">まだ履歴がありません</p>
                             </div>
                         ) : (
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 {visibleLogs.map(renderLogItem)}
                             </div>
                         )}
@@ -699,23 +834,23 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
 
     return (
         <div className="fixed inset-0 bg-white z-[100] flex flex-col w-full h-[100dvh] overflow-hidden animate-fade-in font-sans">
-            <div className="bg-[#0b1c3a] text-white px-3 sm:px-4 py-1.5 flex flex-wrap justify-between items-center shadow-md z-20 shrink-0 border-b border-blue-900 gap-y-1.5">
-                <div className="flex items-center gap-2 sm:gap-4 lg:gap-8">
-                    <span className="font-bold italic text-base lg:text-lg tracking-widest hidden sm:inline">LOGISTARS</span>
-                    <div className="flex bg-[#1e3a8a] rounded-full p-1 border border-slate-600 shadow-inner">
-                        <button onClick={() => {setEntryMode('pitching'); setTargetPlayerId(''); handleClear();}} className={`px-3 sm:px-4 lg:px-5 py-1 text-[10px] lg:text-xs font-bold rounded-full transition-colors ${entryMode === 'pitching' ? 'bg-white text-[#0b1c3a] shadow-xs' : 'text-slate-300 hover:text-white'}`}>投手用入力</button>
-                        <button onClick={() => {setEntryMode('batting'); setTargetPlayerId(''); handleClear();}} className={`px-3 sm:px-4 lg:px-5 py-1 text-[10px] lg:text-xs font-bold rounded-full transition-colors ${entryMode === 'batting' ? 'bg-white text-[#0b1c3a] shadow-xs' : 'text-slate-300 hover:text-white'}`}>打撃用入力</button>
+            <div className="bg-[#0b1c3a] text-white px-3 py-1 flex flex-wrap justify-between items-center shadow-md z-20 shrink-0 border-b border-blue-900 gap-y-1">
+                <div className="flex items-center gap-2 sm:gap-4 lg:gap-6">
+                    <span className="font-bold italic text-sm lg:text-base tracking-widest hidden sm:inline">LOGISTARS</span>
+                    <div className="flex bg-[#1e3a8a] rounded-full p-0.5 border border-slate-600 shadow-inner">
+                        <button onClick={() => {setEntryMode('pitching'); setTargetPlayerId(''); handleClear();}} className={`px-3 lg:px-4 py-1 text-[10px] lg:text-xs font-bold rounded-full transition-colors ${entryMode === 'pitching' ? 'bg-white text-[#0b1c3a] shadow-xs' : 'text-slate-300 hover:text-white'}`}>投手用入力</button>
+                        <button onClick={() => {setEntryMode('batting'); setTargetPlayerId(''); handleClear();}} className={`px-3 lg:px-4 py-1 text-[10px] lg:text-xs font-bold rounded-full transition-colors ${entryMode === 'batting' ? 'bg-white text-[#0b1c3a] shadow-xs' : 'text-slate-300 hover:text-white'}`}>打撃用入力</button>
                     </div>
                 </div>
-                <div className="flex items-center gap-2 sm:gap-3 shrink-0 text-[10px] lg:text-xs font-bold">
+                <div className="flex items-center gap-2 shrink-0 text-[10px] lg:text-xs font-bold">
                     <div className="flex items-center gap-1 sm:gap-2">
                         <span className="text-slate-300 hidden sm:inline">現在の{entryMode === 'pitching' ? '投手' : '打者'}:</span>
-                        <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border-2 border-blue-400 rounded-lg px-2 py-1 lg:px-3 text-xs lg:text-sm font-bold text-[#0b1c3a] outline-none focus:border-white min-w-[110px] sm:min-w-[130px] lg:min-w-[150px] bg-white cursor-pointer shadow-xs">
+                        <select value={targetPlayerId} onChange={(e) => {setTargetPlayerId(e.target.value); setEditingLogId(null);}} className="border-2 border-blue-400 rounded-lg px-2 py-0.5 lg:px-2.5 text-xs font-bold text-[#0b1c3a] outline-none focus:border-white min-w-[110px] sm:min-w-[130px] bg-white cursor-pointer shadow-xs">
                             <option value="">-- 選手を選択 --</option>
                             {(entryMode === 'pitching' ? pitcherPlayers : activePlayers).map(p => <option key={p.id} value={p.id}>#{p.number} {p.name}</option>)}
                         </select>
                     </div>
-                    <button onClick={onBack} className="text-white bg-red-500 hover:bg-red-600 rounded-lg px-2.5 sm:px-3 py-1 lg:px-4 ml-1 font-bold shadow-xs transition-colors border border-red-700">終了</button>
+                    <button onClick={onBack} className="text-white bg-red-500 hover:bg-red-600 rounded-lg px-2.5 py-0.5 lg:px-3 ml-1 font-bold shadow-xs transition-colors border border-red-700">終了</button>
                 </div>
             </div>
             
@@ -724,11 +859,11 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
             </div>
 
             {!targetPlayerId && (
-                <div className="absolute inset-0 top-[52px] z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm animate-fade-in">
-                    <div className="bg-white text-[#0b1c3a] px-6 sm:px-8 py-5 sm:py-6 lg:px-10 lg:py-8 rounded-2xl shadow-2xl flex flex-col items-center gap-3 sm:gap-4 border-2 border-blue-500 transform scale-105 mx-4 text-center">
-                        <span className="text-3xl sm:text-4xl lg:text-5xl">👤</span>
-                        <span className="text-sm sm:text-base lg:text-lg font-black tracking-wide">右上のメニューから選手を選択してください</span>
-                        <span className="text-[9px] sm:text-[10px] lg:text-xs text-slate-500 font-bold">({entryMode === 'pitching' ? '投手' : '打者'}の入力モードが選択されています)</span>
+                <div className="absolute inset-0 top-[44px] z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm animate-fade-in">
+                    <div className="bg-white text-[#0b1c3a] px-6 sm:px-8 py-5 sm:py-6 rounded-2xl shadow-2xl flex flex-col items-center gap-3 border-2 border-blue-500 transform scale-105 mx-4 text-center">
+                        <span className="text-3xl sm:text-4xl">👤</span>
+                        <span className="text-sm sm:text-base font-black tracking-wide">右上のメニューから選手を選択してください</span>
+                        <span className="text-[10px] text-slate-500 font-bold">({entryMode === 'pitching' ? '投手' : '打者'}の入力モードが選択されています)</span>
                     </div>
                 </div>
             )}
@@ -737,12 +872,12 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
             {targetPlayerId && (
                 <div className="lg:hidden fixed bottom-0 left-0 w-full bg-white rounded-t-3xl shadow-[0_-10px_20px_rgba(0,0,0,0.15)] border-t border-slate-200 z-[150] flex flex-col transition-all duration-300">
                     <div className="flex flex-col bg-slate-50 rounded-t-3xl overflow-hidden">
-                        <button onClick={() => setIsMobileHistoryOpen(!isMobileHistoryOpen)} className="w-full py-2.5 px-5 flex justify-between items-center bg-white border-b border-slate-200 active:bg-slate-50 transition-colors z-10">
+                        <button onClick={() => setIsMobileHistoryOpen(!isMobileHistoryOpen)} className="w-full py-2 px-5 flex justify-between items-center bg-white border-b border-slate-200 active:bg-slate-50 transition-colors z-10">
                             <span className="flex items-center gap-2 text-xs font-black text-[#0b1c3a]">🕒 履歴 <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px]">{displayLogs.length}件</span></span>
                             <span className={`text-slate-400 text-xs font-bold transform transition-transform duration-300 ${isMobileHistoryOpen ? 'rotate-180' : ''}`}>▼ 開く</span>
                         </button>
                         <div className={`transition-all duration-300 ease-in-out ${isMobileHistoryOpen ? 'max-h-[40vh] overflow-y-auto' : 'max-h-0'} bg-slate-100 hide-scrollbar`}>
-                            <div className="p-4 space-y-2">
+                            <div className="p-3 space-y-2">
                                 {displayLogs.length === 0 ? (
                                     <div className="text-center text-slate-400 text-xs py-4 font-bold">まだ記録がありません</div>
                                 ) : (
@@ -751,9 +886,9 @@ export default function MobileInput({ game, players, teamName, historyLogs, setH
                             </div>
                         </div>
                     </div>
-                    <div className="p-2.5 bg-white shrink-0 flex gap-2" style={{ paddingBottom: 'calc(0.625rem + env(safe-area-inset-bottom))' }}>
-                        {!editingLogId && <button onClick={handleClear} className="w-[80px] bg-slate-100 text-slate-600 rounded-xl font-bold text-xs border border-slate-200 active:bg-slate-200 transition-colors">クリア</button>}
-                        <button onClick={handleSave} className={`flex-1 ${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white py-3 rounded-xl font-black text-sm shadow-md active:scale-95 transition-transform flex justify-center items-center gap-2`}>
+                    <div className="p-2 bg-white shrink-0 flex gap-2" style={{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }}>
+                        {!editingLogId && <button onClick={handleClear} className="w-[76px] bg-slate-100 text-slate-600 rounded-xl font-bold text-xs border border-slate-200 active:bg-slate-200 transition-colors">クリア</button>}
+                        <button onClick={handleSave} className={`flex-1 ${editingLogId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-[#0c4a34] hover:bg-[#083324]'} text-white py-2.5 rounded-xl font-black text-sm shadow-md active:scale-95 transition-transform flex justify-center items-center gap-2`}>
                             <span>{editingLogId ? '✏️ 履歴を更新' : '💾 記録を保存する'}</span>
                         </button>
                     </div>

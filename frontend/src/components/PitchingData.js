@@ -564,14 +564,15 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         ];
     }, [targetPitchLogs]);
 
+    // ★ 通常の「見逃し」「空振り」を除外し、「三振（空振り三振・見逃し三振含む）」のみをカウント
     const outStats = useMemo(() => {
         let k = 0, fly = 0, ground = 0, liner = 0, other = 0, total = 0, totalOuts = 0;
         targetPitchLogs.forEach(p => {
             const res = String(p.result || '');
-            const isOut = ['内野ゴロ', '内野フライ', '外野フライ', '三振', '見逃し', '空振り', '犠牲フライ', '犠牲バント', '併殺打', 'ライナー', 'エラー', '守備妨害', 'ゴロ', 'フライ'].some(val => res.includes(val));
+            const isOut = ['内野ゴロ', '内野フライ', '外野フライ', '三振', '犠牲フライ', '犠牲バント', '併殺打', 'ライナー', 'エラー', '守備妨害', 'ゴロ', 'フライ'].some(val => res.includes(val));
             if (!isOut) return;
             total++;
-            if (['三振', '見逃し', '空振り'].some(val => res.includes(val))) { k++; totalOuts++; }
+            if (res.includes('三振')) { k++; totalOuts++; }
             else if (['フライ', '犠飛', '飛'].some(val => res.includes(val))) { fly++; totalOuts++; }
             else if (['ゴロ', '併殺', 'バント', '犠打'].some(val => res.includes(val))) { ground++; totalOuts++; if(res.includes('併殺')) totalOuts++; }
             else if (['ライナー', '直'].some(val => res.includes(val))) { liner++; totalOuts++; }
@@ -657,7 +658,8 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
             
             const res = String(p.result || '');
             if (res.includes('三振')) { stats[key].outs++; stats[key].k++; }
-            else if (['ゴロ', 'フライ', '直', '飛'].some(v=>res.includes(v))) { stats[key].outs++; if(res.includes('併殺')) stats[key].outs++; }
+            // ★ ファウルをアウトカウントから除外
+            else if (['ゴロ', 'フライ', '直', '飛'].some(v=>res.includes(v)) && !res.includes('ファウル')) { stats[key].outs++; if(res.includes('併殺')) stats[key].outs++; }
             else if (['安打','二塁打','三塁打','本塁打','ヒット'].some(v=>res.includes(v))) stats[key].h++;
             else if (['四球','敬遠'].some(v=>res.includes(v))) stats[key].bb++;
             
@@ -837,38 +839,68 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
         );
     };
 
+    // ★ Y軸目盛り・棒上の数値表示・WHIP基準のmaxVal計算へ改善
     const MonthlyChart = ({ data }) => {
         if (data.length === 0) return <p className="text-xs text-slate-400 m-auto">データなし</p>;
-        const maxVal = Math.max(...data.map(m => Math.max(m.er/(m.outs||1)*27, (m.walks/(m.outs||1)*27))), 5);
-        
+        const maxRaw = Math.max(
+            ...data.map(m => Math.max(
+                m.outs > 0 ? (m.er * 27) / m.outs : 0,
+                m.outs > 0 ? ((m.hits + m.walks) * 3) / m.outs : 0
+            )),
+            5
+        );
+        const maxVal = Math.ceil(maxRaw);
+        const yTicks = [maxVal, maxVal * 0.75, maxVal * 0.5, maxVal * 0.25, 0];
+
         return (
-            <div className="w-full h-full flex items-end justify-between px-4 pt-4 pb-2 border-b border-slate-300 relative">
-                <div className="absolute left-0 top-0 w-full h-full flex flex-col justify-between text-[8px] text-slate-300 pointer-events-none z-0">
-                    <div className="border-t border-slate-100 w-full"></div>
-                    <div className="border-t border-slate-100 w-full"></div>
-                    <div className="border-t border-slate-100 w-full"></div>
-                    <div className="border-t border-slate-100 w-full"></div>
+            <div className="w-full h-full flex items-end gap-2 pt-4 pb-2 relative">
+                {/* Y軸目盛り */}
+                <div className="flex flex-col justify-between h-24 text-[8px] text-slate-400 pr-1 text-right min-w-[24px] shrink-0">
+                    {yTicks.map((t, i) => (
+                        <span key={i} className="leading-none">{t.toFixed(1)}</span>
+                    ))}
                 </div>
-                {data.map(m => {
-                    const era = (m.er/(m.outs||1))*27;
-                    const whip = ((m.hits+m.walks)*3)/(m.outs||1);
-                    return (
-                        <div key={m.month} className="flex flex-col items-center w-8 z-10 group">
-                            <div className="flex items-end gap-[1px] h-24 w-full justify-center relative">
-                                <div className="w-3 bg-[#0c4a34] rounded-t transition-all" style={{height: `${Math.min(100, (era/maxVal)*100)}%`}}></div>
-                                <div className="w-3 bg-red-500 rounded-t transition-all" style={{height: `${Math.min(100, (whip/maxVal)*100)}%`}}></div>
+                {/* グラフ本体 */}
+                <div className="flex-1 flex items-end justify-around px-2 border-b border-l border-slate-300 relative h-24">
+                    <div className="absolute left-0 top-0 w-full h-full flex flex-col justify-between pointer-events-none z-0">
+                        {yTicks.map((_, i) => (
+                            <div key={i} className="border-t border-slate-100 w-full"></div>
+                        ))}
+                    </div>
+                    {data.map(m => {
+                        const era = m.outs > 0 ? (m.er * 27) / m.outs : 0;
+                        const whip = m.outs > 0 ? ((m.hits + m.walks) * 3) / m.outs : 0;
+                        return (
+                            <div key={m.month} className="flex flex-col items-center w-12 z-10 h-full justify-end relative">
+                                <div className="flex items-end gap-1 h-full w-full justify-center">
+                                    <div className="flex flex-col items-center justify-end h-full">
+                                        <span className="text-[7px] text-[#0c4a34] font-bold mb-0.5">{era.toFixed(2)}</span>
+                                        <div className="w-3.5 bg-[#0c4a34] rounded-t transition-all" style={{ height: `${Math.max(2, Math.min(100, (era / maxVal) * 100))}%` }}></div>
+                                    </div>
+                                    <div className="flex flex-col items-center justify-end h-full">
+                                        <span className="text-[7px] text-red-500 font-bold mb-0.5">{whip.toFixed(2)}</span>
+                                        <div className="w-3.5 bg-red-500 rounded-t transition-all" style={{ height: `${Math.max(2, Math.min(100, (whip / maxVal) * 100))}%` }}></div>
+                                    </div>
+                                </div>
+                                <span className="text-[8px] text-slate-600 font-bold absolute -bottom-4">{m.month}月</span>
                             </div>
-                            <span className="text-[8px] text-slate-500 mt-1">{m.month}月</span>
-                        </div>
-                    );
-                })}
+                        );
+                    })}
+                </div>
             </div>
         );
     };
 
-    const sourceLabel = (text) => (
-        <span className="text-[8px] font-normal text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded ml-2 border border-slate-200 align-middle whitespace-nowrap">
-            {text}
+    // ★ 太字の「取込」「入力」バッジ（Dashboard.js / BattingData.js と統一デザイン）
+    const SourceBadge = ({ type }) => (
+        <span
+            className={`text-[9px] font-black px-1.5 py-0.5 rounded border align-middle whitespace-nowrap ml-1.5 ${
+                type === '取込'
+                    ? 'bg-blue-50 text-blue-800 border-blue-300'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+            }`}
+        >
+            {type}
         </span>
     );
 
@@ -928,10 +960,10 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
 
         return (
             <div className="space-y-4 animate-fade-in text-sm text-slate-800">
-                <div className="bg-white p-6 border border-slate-200 shadow-sm flex flex-col lg:flex-row gap-6 rounded-lg">
+                <div id="section-summary" className="bg-white p-6 border border-slate-200 shadow-sm flex flex-col lg:flex-row gap-6 rounded-lg">
                     <div className="flex-1">
                         <h3 className="text-xs font-bold text-[#0b1c3a] mb-6 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            投手成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('全入力統合')}
+                            投手成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> <SourceBadge type="取込" />
                         </h3>
                         
                         <div className="grid grid-cols-3 md:grid-cols-6 gap-y-6 gap-x-2 text-center border-b border-dashed border-slate-300 pb-4 mb-4">
@@ -955,12 +987,15 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         <div className="flex gap-4 text-[10px] text-slate-500 font-bold pt-2 border-t border-slate-100 mt-2 pt-4">
                             <span>平均球速: <span className="text-sm text-slate-800">{teamAvgVelo} km/h</span></span>
                             <span>最高球速: <span className="text-sm text-slate-800">{teamMaxVelo} km/h</span></span>
+                            <SourceBadge type="入力" />
                         </div>
                     </div>
                     
                     <div className="lg:w-2/5 border-t lg:border-t-0 lg:border-l border-dashed border-slate-300 pt-4 lg:pt-0 lg:pl-6 flex flex-col justify-center">
-                        <h3 className="text-[11px] font-bold text-[#0c4a34] mb-2 text-center">月別投球成績推移 {sourceLabel('全入力統合')}</h3>
-                        <div className="flex-1 mt-2">
+                        <h3 className="text-[11px] font-bold text-[#0c4a34] mb-2 text-center flex items-center justify-center">
+                            月別投球成績推移 <SourceBadge type="入力" />
+                        </h3>
+                        <div className="flex-1 mt-2 pb-4">
                             <MonthlyChart data={monthlyStats} />
                         </div>
                         <div className="flex justify-center gap-4 text-[8px] text-slate-500 mt-3">
@@ -974,7 +1009,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            球種割合 {sourceLabel('スマホ入力データ')}
+                            球種割合 <SourceBadge type="入力" />
                         </h3>
                         {pitchTypeStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4 my-auto">データなし</p> : (
                             <div className="flex flex-col xl:flex-row items-center gap-4">
@@ -991,7 +1026,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            球速帯割合 {sourceLabel('スマホ入力データ')}
+                            球速帯割合 <SourceBadge type="入力" />
                         </h3>
                         {velocityStats.length === 0 || velocityStats.every(v=>v.count===0) ? <p className="text-xs text-slate-400 text-center py-4 my-auto">データなし</p> : (
                             <div className="flex flex-col xl:flex-row items-center gap-4">
@@ -1005,10 +1040,10 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         )}
                     </div>
 
-                    <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
+                    <div id="section-inning" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            イニング別投球成績 {sourceLabel('スマホ入力データ')}
+                            イニング別投球成績 <SourceBadge type="入力" />
                         </h3>
                         {inningStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['イニング', '投球回', '防御率', '被打率', '奪三振']}>
@@ -1017,9 +1052,9 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         )}
                     </div>
 
-                    <div className="bg-white p-4 border border-slate-200 shadow-sm flex flex-col items-center rounded-lg relative">
+                    <div id="section-vsRL" className="bg-white p-4 border border-slate-200 shadow-sm flex flex-col items-center rounded-lg relative">
                         <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 self-start flex items-center">
-                            左右打者別成績 {sourceLabel('全入力統合')}
+                            左右打者別成績 <SourceBadge type="取込" />
                         </h3>
                         <table className="w-full text-[10px] text-center whitespace-nowrap">
                             <thead className="border-b border-slate-200 text-slate-400"><tr><th className="text-left py-1"></th><th>対右打者</th><th>対左打者</th></tr></thead>
@@ -1035,18 +1070,41 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div id="section-gameLogs" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg lg:col-span-2">
                         <h3 className="text-[10px] font-bold text-slate-600 border-l-4 border-[#0c4a34] pl-2 mb-2 flex items-center">
-                            試合別投球成績 {sourceLabel('全入力統合')}
+                            試合別投球成績
                         </h3>
                         {gameLogs.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
-                            <Tbl h={['日付', '対戦相手', '先/援', '投球回', '防御率', '被安打', '奪三振']}>
-                                {(showAllGameLogsTeam ? gameLogs : gameLogs.slice(0, 8)).map((g, i) => (
-                                    <tr key={i}>
-                                        <td className="text-left py-1.5 font-bold">{g.date.substring(5)}</td><td className="text-left">{g.opponent}</td>
-                                        <td>{g.role}</td><td className="font-bold">{g.ip}</td><td className="font-bold text-[#0c4a34]">{g.era}</td>
-                                        <td>{g.hits}</td><td>{g.k}</td>
-                                    </tr>
-                                ))}
-                            </Tbl>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-[10px] text-center whitespace-nowrap">
+                                    <thead className="border-b border-dashed border-slate-300 text-slate-500">
+                                        <tr>
+                                            <th colSpan="3" className="py-1 text-center border-r border-dotted border-slate-200"><SourceBadge type="入力" /></th>
+                                            <th colSpan="4" className="py-1 text-center"><SourceBadge type="取込" /></th>
+                                        </tr>
+                                        <tr>
+                                            <th className="py-2 px-2 font-normal text-left">日付</th>
+                                            <th className="py-2 px-2 font-normal text-left">対戦相手</th>
+                                            <th className="py-2 px-2 font-normal border-r border-dotted border-slate-200">先/援</th>
+                                            <th className="py-2 px-2 font-normal">投球回</th>
+                                            <th className="py-2 px-2 font-normal">防御率</th>
+                                            <th className="py-2 px-2 font-normal">被安打</th>
+                                            <th className="py-2 px-2 font-normal">奪三振</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-dashed divide-slate-100">
+                                        {(showAllGameLogsTeam ? gameLogs : gameLogs.slice(0, 8)).map((g, i) => (
+                                            <tr key={i}>
+                                                <td className="text-left py-1.5 font-bold">{g.date.substring(5)}</td>
+                                                <td className="text-left">{g.opponent}</td>
+                                                <td className="border-r border-dotted border-slate-200">{g.role}</td>
+                                                <td className="font-bold">{g.ip}</td>
+                                                <td className="font-bold text-[#0c4a34]">{g.era}</td>
+                                                <td>{g.hits}</td>
+                                                <td>{g.k}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         )}
                         {gameLogs.length > 8 && <div className="mt-2 text-right"><button onClick={() => setShowAllGameLogsTeam(!showAllGameLogsTeam)} className="text-[9px] border border-slate-300 rounded px-3 py-1 font-bold text-slate-500 hover:bg-slate-50">{showAllGameLogsTeam ? '閉じる' : 'すべて見る'}</button></div>}
                     </div>
@@ -1054,7 +1112,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     <div id="section-pitchType" className="bg-white p-4 border border-slate-200 shadow-sm lg:col-span-2 rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            球種別被打成績 <span className="text-[8px] font-normal text-slate-400 ml-1">(全期間)</span> {sourceLabel('スマホ入力データ')}
+                            球種別被打成績 <span className="text-[8px] font-normal text-slate-400 ml-1">(全期間)</span> <SourceBadge type="入力" />
                         </h3>
                         {pitchTypeStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['球種', '投球割合', '被打率', '被長打率', '被OPS', '空振率']}>
@@ -1080,7 +1138,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="bg-white p-6 border border-slate-200 shadow-sm rounded-lg">
                     <div className="flex justify-between items-center mb-6">
                         <div>
-                            <h2 className="text-base font-bold text-[#0b1c3a] flex items-center">投手ランキング <span className="text-[10px] text-slate-500 font-normal ml-2">({periodLabel})</span> {sourceLabel('全入力統合')}</h2>
+                            <h2 className="text-base font-bold text-[#0b1c3a] flex items-center">投手ランキング <span className="text-[10px] text-slate-500 font-normal ml-2">({periodLabel})</span> <SourceBadge type="取込" /></h2>
                             <p className="text-[10px] text-slate-400 mt-1">投手の各種成績をランキングで表示します</p>
                         </div>
                         <select className="text-[10px] border border-slate-300 rounded px-2 py-1 outline-none text-slate-600 bg-white">
@@ -1163,7 +1221,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         </div>
                     </div>
                     <div className="flex-1 bg-white text-slate-800 rounded-lg p-6 shadow-inner z-10">
-                        <h3 className="text-[11px] font-bold text-[#0c4a34] border-l-4 border-[#0c4a34] pl-2 mb-4 flex items-center">個人成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> {sourceLabel('全入力統合')}</h3>
+                        <h3 className="text-[11px] font-bold text-[#0c4a34] border-l-4 border-[#0c4a34] pl-2 mb-4 flex items-center">個人成績サマリー <span className="font-normal text-slate-400 ml-1">({periodLabel})</span> <SourceBadge type="取込" /></h3>
                         <div className="grid grid-cols-4 md:grid-cols-8 gap-y-6 gap-x-2 text-center border-b border-dashed border-slate-200 pb-4 mb-4">
                             <div><span className="text-[10px] text-slate-400 block mb-1">登板</span><span className="text-xl font-black text-[#0b1c3a]">{pStat.games}</span></div>
                             <div><span className="text-[10px] text-slate-400 block mb-1">先発</span><span className="text-xl font-black text-[#0b1c3a]">{pStat.starts}</span></div>
@@ -1199,18 +1257,41 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-6">
                     <div id="section-gameLogs" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg lg:col-span-2">
                         <h3 className="text-[10px] font-bold text-slate-600 border-l-4 border-[#0c4a34] pl-2 mb-2 flex items-center">
-                            試合別投球成績 {sourceLabel('全入力統合')}
+                            試合別投球成績
                         </h3>
                         {gameLogs.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
-                            <Tbl h={['日付', '対戦相手', '先/援', '投球回', '防御率', '被安打', '奪三振']}>
-                                {(showAllGameLogsIndiv ? gameLogs : gameLogs.slice(0, 8)).map((g, i) => (
-                                    <tr key={i}>
-                                        <td className="text-left py-1.5 font-bold">{g.date.substring(5)}</td><td className="text-left text-slate-700">{g.opponent}</td>
-                                        <td>{g.role}</td><td className="font-bold">{g.ip}</td><td className="font-bold text-[#0c4a34]">{g.era}</td>
-                                        <td>{g.hits}</td><td>{g.k}</td>
-                                    </tr>
-                                ))}
-                            </Tbl>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-[10px] text-center whitespace-nowrap">
+                                    <thead className="border-b border-dashed border-slate-300 text-slate-500">
+                                        <tr>
+                                            <th colSpan="3" className="py-1 text-center border-r border-dotted border-slate-200"><SourceBadge type="入力" /></th>
+                                            <th colSpan="4" className="py-1 text-center"><SourceBadge type="取込" /></th>
+                                        </tr>
+                                        <tr>
+                                            <th className="py-2 px-2 font-normal text-left">日付</th>
+                                            <th className="py-2 px-2 font-normal text-left">対戦相手</th>
+                                            <th className="py-2 px-2 font-normal border-r border-dotted border-slate-200">先/援</th>
+                                            <th className="py-2 px-2 font-normal">投球回</th>
+                                            <th className="py-2 px-2 font-normal">防御率</th>
+                                            <th className="py-2 px-2 font-normal">被安打</th>
+                                            <th className="py-2 px-2 font-normal">奪三振</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-dashed divide-slate-100">
+                                        {(showAllGameLogsIndiv ? gameLogs : gameLogs.slice(0, 8)).map((g, i) => (
+                                            <tr key={i}>
+                                                <td className="text-left py-1.5 font-bold">{g.date.substring(5)}</td>
+                                                <td className="text-left text-slate-700">{g.opponent}</td>
+                                                <td className="border-r border-dotted border-slate-200">{g.role}</td>
+                                                <td className="font-bold">{g.ip}</td>
+                                                <td className="font-bold text-[#0c4a34]">{g.era}</td>
+                                                <td>{g.hits}</td>
+                                                <td>{g.k}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         )}
                         {gameLogs.length > 8 && <div className="mt-2 text-right"><button onClick={() => setShowAllGameLogsIndiv(!showAllGameLogsIndiv)} className="text-[9px] border border-slate-300 rounded px-3 py-1 font-bold text-slate-500 hover:bg-slate-50">{showAllGameLogsIndiv ? '閉じる' : 'すべて見る'}</button></div>}
                     </div>
@@ -1218,7 +1299,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     <div id="section-pitchType" className="bg-white p-4 border border-slate-200 shadow-sm lg:col-span-2 rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">
-                            球種別被打成績 <span className="text-[8px] font-normal text-slate-400 ml-1">(全期間)</span> {sourceLabel('スマホ入力データ')}
+                            球種別被打成績 <span className="text-[8px] font-normal text-slate-400 ml-1">(全期間)</span> <SourceBadge type="入力" />
                         </h3>
                         {pitchTypeStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['球種', '投球割合', '被打率', '被長打率', '被OPS', '空振率']}>
@@ -1230,11 +1311,11 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                <div id="section-outStats" className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                     <div className="bg-white p-4 border border-slate-200 shadow-sm lg:col-span-2 flex flex-col md:flex-row gap-4 rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
                         <div className="flex-1 border-r border-dashed border-slate-200 pr-4">
-                            <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">投球結果内訳 {sourceLabel('スマホ')}</h3>
+                            <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">投球結果内訳 <SourceBadge type="入力" /></h3>
                             {outStats.total === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                                 <Tbl h={['結果', '回数', '割合']}>
                                     <tr><td className="text-left py-1.5 text-slate-600">三振</td><td className="font-bold">{outStats.k}</td><td>{outStats.kPct}</td></tr>
@@ -1246,7 +1327,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                             )}
                         </div>
                         <div className="flex-1">
-                            <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">凡退内訳 {sourceLabel('スマホ')}</h3>
+                            <h3 className="text-[10px] font-bold text-slate-600 mb-4 border-l-4 border-[#0c4a34] pl-2 flex items-center">凡退内訳 <SourceBadge type="入力" /></h3>
                             {outStats.total === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                                 <>
                                 <Tbl h={['凡退内容', '回数', '割合']}>
@@ -1262,9 +1343,9 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                         </div>
                     </div>
 
-                    <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
+                    <div id="section-situation" className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
-                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">ランナー状況別被打率 {sourceLabel('スマホ')}</h3>
+                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">ランナー状況別被打率 <SourceBadge type="入力" /></h3>
                         {runnerStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['状況', '打数', '被安打', '被打率']}>
                                 {runnerStats.map((r, i) => <tr key={i}><td className="text-left py-1.5 font-bold text-slate-700">{r.state}</td><td>{r.atBats}</td><td>{r.hits}</td><td className="font-bold text-[#0c4a34]">{r.baa}</td></tr>)}
@@ -1273,7 +1354,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     </div>
                     <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
-                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">アウトカウント別被打率 {sourceLabel('スマホ')}</h3>
+                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">アウトカウント別被打率 <SourceBadge type="入力" /></h3>
                         {outCountStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['状況', '打数', '被安打', '被打率']}>
                                 {outCountStats.map((r, i) => <tr key={i}><td className="text-left py-1.5 font-bold text-slate-700">{r.state}</td><td>{r.atBats}</td><td>{r.hits}</td><td className="font-bold text-[#0c4a34]">{r.baa}</td></tr>)}
@@ -1282,7 +1363,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     </div>
                     <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
-                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">カウント別被打率 {sourceLabel('スマホ')}</h3>
+                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">カウント別被打率 <SourceBadge type="入力" /></h3>
                         {countStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['状況', '打数', '被安打', '被打率']}>
                                 {countStats.map((c, i) => <tr key={i}><td className="text-left py-1.5 font-bold text-slate-700">{c.count}</td><td>{c.atBats}</td><td>{c.hits}</td><td className="font-bold text-[#0c4a34]">{c.baa}</td></tr>)}
@@ -1291,7 +1372,7 @@ export default function PitchingData({ players = [], allResults = [], pitchRecor
                     </div>
                     <div className="bg-white p-4 border border-slate-200 shadow-sm rounded-lg relative">
                         {!isRealPitches && <div className="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center rounded-lg"><span className="bg-[#0b1c3a] text-white text-[10px] px-2 py-1 rounded shadow">スマホ入力待ち</span></div>}
-                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">球数区分別被打率 {sourceLabel('スマホ')}</h3>
+                        <h3 className="text-[10px] font-bold text-slate-600 mb-2 border-l-4 border-[#0c4a34] pl-2 flex items-center">球数区分別被打率 <SourceBadge type="入力" /></h3>
                         {pitchCountRangeStats.length === 0 ? <p className="text-xs text-slate-400 text-center py-4">データなし</p> : (
                             <Tbl h={['球数帯', '投球回', '被打率']}>
                                 {pitchCountRangeStats.map((r, i) => <tr key={i}><td className="text-left py-1.5 font-bold text-slate-700">{r.label}</td><td>{r.ip}</td><td className="font-bold text-[#0c4a34]">{r.baa}</td></tr>)}
