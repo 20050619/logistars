@@ -208,7 +208,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                     ...(item.measurements || {}),
                     id: item.id,
                     playerId: String(item.playerId),
-                    date: item.date,
+                    date: String(item.date || '').substring(0, 10),
                     measurer: item.measurer || '',
                     memo: item.memo || ''
                 }));
@@ -289,9 +289,36 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
             .sort((a,b) => new Date(b.date) - new Date(a.date) || b.id - a.id);
     }, [records, targetPlayer.id, filterMode, selectedYear, startDate, endDate]);
 
+    // ★ 追加：同じ日付（YYYY-MM-DD）のレコードを1つに統合した配列を作る
+    const mergedRecords = useMemo(() => {
+        const map = {};
+        const sortedOldestFirst = [...targetRecords].sort((a, b) => new Date(a.date) - new Date(b.date) || a.id - b.id);
+
+        sortedOldestFirst.forEach(r => {
+            const dKey = String(r.date || '').substring(0, 10);
+            if (!dKey) return;
+            if (!map[dKey]) {
+                map[dKey] = { date: dKey, id: r.id, ids: [r.id], memo: r.memo || '', measurer: r.measurer || '' };
+            } else {
+                map[dKey].id = r.id;
+                map[dKey].ids.push(r.id);
+                if (r.memo) map[dKey].memo = r.memo;
+                if (r.measurer) map[dKey].measurer = r.measurer;
+            }
+            Object.entries(r).forEach(([k, v]) => {
+                if (['id', 'ids', 'playerId', 'date', 'memo', 'measurer'].includes(k)) return;
+                if (v !== undefined && v !== null && String(v).trim() !== '') {
+                    map[dKey][k] = v;
+                }
+            });
+        });
+
+        return Object.values(map).sort((a, b) => new Date(b.date) - new Date(a.date));
+    }, [targetRecords]);
+
     // ★ 種目ごとに「空欄ではない最新値」と「その1つ前の値」を取得するヘルパー
     const getLatestVal = (key) => {
-        for (const r of targetRecords) {
+        for (const r of mergedRecords) {
             if (r[key] !== undefined && r[key] !== null && r[key] !== '') {
                 return r[key];
             }
@@ -301,7 +328,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
     const getPrevVal = (key) => {
         let foundFirst = false;
-        for (const r of targetRecords) {
+        for (const r of mergedRecords) {
             if (r[key] !== undefined && r[key] !== null && r[key] !== '') {
                 if (foundFirst) return r[key];
                 foundFirst = true;
@@ -310,10 +337,10 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         return undefined;
     };
 
-    const latest = targetRecords[0] || {};
+    const latest = mergedRecords[0] || {};
 
     const getBestRecord = (key, reverse) => {
-        const vals = targetRecords.map(r => parseFloat(r[key])).filter(v => !isNaN(v));
+        const vals = mergedRecords.map(r => parseFloat(r[key])).filter(v => !isNaN(v));
         if (vals.length === 0) return '-';
         return reverse ? Math.min(...vals) : Math.max(...vals);
     };
@@ -347,7 +374,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     const openEditInput = (record) => {
         setFormData(record);
         setMemo(record.memo || '');
-        setInputDate(record.date || new Date().toISOString().split('T')[0]);
+        setInputDate(String(record.date || '').substring(0, 10) || new Date().toISOString().split('T')[0]);
         setMeasurer(record.measurer || (isPlayerRole ? '選手本人入力' : ''));
         setEditingRecordId(record.id);
         setViewMode('input');
@@ -357,7 +384,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         setFormData(prev => ({ ...prev, [key]: value }));
     };
 
-    // ★ 同じ選手・同じ測定日のレコードがあれば上書きではなくマージ更新（PATCH）
+    // ★ 同じ選手・同じ測定日（YYYY-MM-DD）のレコードがあれば上書きではなくマージ更新（PATCH）
     const handleSave = async () => {
         const saveTargetId = isPlayerRole && linkedPlayerId ? String(linkedPlayerId) : String(targetPlayer.id);
         if (!saveTargetId) {
@@ -365,7 +392,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
             return;
         }
 
-        const { id, playerId, date, measurer: m, memo: mem, ...rawMeasurements } = formData;
+        const { id, ids, playerId, date, measurer: m, memo: mem, ...rawMeasurements } = formData;
 
         // 空欄を除外して、今回入力された値だけを抽出
         const nonEmptyNew = {};
@@ -375,16 +402,21 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
             }
         });
 
+        const normalizedInputDate = String(inputDate || '').substring(0, 10);
+
         // 編集モードでなく新規追加のとき、同日レコードがあればそこにマージする
         const existingSameDay = !editingRecordId
-            ? records.find(r => String(r.playerId) === String(saveTargetId) && r.date === inputDate)
+            ? records.find(r =>
+                String(r.playerId) === String(saveTargetId) &&
+                String(r.date || '').substring(0, 10) === normalizedInputDate
+              )
             : null;
 
         let targetIdToPatch = editingRecordId || (existingSameDay ? existingSameDay.id : null);
         let mergedMeasurements = nonEmptyNew;
 
         if (existingSameDay) {
-            const { id: exId, playerId: exPid, date: exDate, measurer: exM, memo: exMemo, ...exMeasurements } = existingSameDay;
+            const { id: exId, ids: exIds, playerId: exPid, date: exDate, measurer: exM, memo: exMemo, ...exMeasurements } = existingSameDay;
             mergedMeasurements = { ...exMeasurements, ...nonEmptyNew };
         } else if (editingRecordId) {
             mergedMeasurements = rawMeasurements;
@@ -392,7 +424,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
         const payload = {
             playerId: parseInt(saveTargetId, 10),
-            date: inputDate,
+            date: normalizedInputDate,
             measurer: measurer,
             memo: memo || (existingSameDay ? existingSameDay.memo || '' : ''),
             measurements: mergedMeasurements
@@ -527,18 +559,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
     // ★ グラフで同じ日付のデータを1つに自動統合＋コンパクト（高さ220px前後）に調整
     const SvgLineChart = () => {
-        const mergedByDate = {};
-        [...targetRecords].reverse().forEach(r => {
-            if (!mergedByDate[r.date]) {
-                mergedByDate[r.date] = { date: r.date };
-            }
-            Object.entries(r).forEach(([k, v]) => {
-                if (v !== undefined && v !== null && v !== '') {
-                    mergedByDate[r.date][k] = v;
-                }
-            });
-        });
-        const chartData = Object.values(mergedByDate);
+        const chartData = [...mergedRecords].reverse();
 
         if (chartData.length === 0) return <div className="text-center text-slate-400 text-xs py-6">データがありません</div>;
 
@@ -606,7 +627,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     };
 
     if (activeCategory) {
-        const historyData = targetRecords.slice(0, 12);
+        const historyData = mergedRecords.slice(0, 12);
         
         return (
             <div className="fixed inset-0 bg-slate-900/60 z-[200] flex flex-col items-center justify-center p-2 md:p-6 backdrop-blur-sm animate-fade-in">
@@ -715,7 +736,6 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     }
 
     if (viewMode === 'dashboard') {
-        // ★ 測定サマリーの身長・体重は選手マスタの値を優先表示
         const sHeight = targetPlayer.height || getLatestVal('height') || '-';
         const sWeight = targetPlayer.weight || getLatestVal('weight') || '-';
 
@@ -806,7 +826,6 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                 <span className="text-[9px] text-blue-500 font-bold ml-auto">(最新測定日: {latest.date || '-'})</span>
                             </h3>
                             
-                            {/* ★ 身長・体重はマスタ優先、その他は空欄でない最新値を表示 */}
                             <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-2.5 gap-x-2">
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">身長</p><p className="text-base font-black text-[#0b1c3a]">{sHeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">体重</p><p className="text-base font-black text-[#0b1c3a]">{sWeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
@@ -848,7 +867,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                         
                         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-4 w-full md:col-span-2 xl:col-span-3 flex flex-col">
                             <h3 className="text-[11px] font-bold text-slate-700 border-l-4 border-[#0b1c3a] pl-2 mb-4">直近の測定履歴</h3>
-                            {targetRecords.length === 0 ? (
+                            {mergedRecords.length === 0 ? (
                                 <div className="text-center text-slate-400 text-xs py-10 my-auto">測定データがありません</div>
                             ) : (
                                 <div className="overflow-x-auto hide-scrollbar flex-1">
@@ -865,7 +884,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-dashed divide-slate-100">
-                                            {targetRecords.map((r, i) => (
+                                            {mergedRecords.map((r, i) => (
                                                 <tr key={i} className="hover:bg-slate-50">
                                                     <td className="py-2.5 text-left font-bold text-slate-600 px-2">{r.date.replace(/-/g, '/')}</td>
                                                     <td className="py-2.5 px-2 font-bold">{r.vertical_jump || '-'}</td>
