@@ -525,9 +525,21 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         </div>
     );
 
-    // ★ グラフをコンパクト（高さ220px前後）に調整
+    // ★ グラフで同じ日付のデータを1つに自動統合＋コンパクト（高さ220px前後）に調整
     const SvgLineChart = () => {
-        const chartData = [...targetRecords].reverse();
+        const mergedByDate = {};
+        [...targetRecords].reverse().forEach(r => {
+            if (!mergedByDate[r.date]) {
+                mergedByDate[r.date] = { date: r.date };
+            }
+            Object.entries(r).forEach(([k, v]) => {
+                if (v !== undefined && v !== null && v !== '') {
+                    mergedByDate[r.date][k] = v;
+                }
+            });
+        });
+        const chartData = Object.values(mergedByDate);
+
         if (chartData.length === 0) return <div className="text-center text-slate-400 text-xs py-6">データがありません</div>;
 
         const w = 900; const h = 190; const padding = { top: 16, right: 30, bottom: 26, left: 36 };
@@ -703,8 +715,9 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     }
 
     if (viewMode === 'dashboard') {
-        const sHeight = getLatestVal('height') || targetPlayer.height || '-';
-        const sWeight = getLatestVal('weight') || targetPlayer.weight || '-';
+        // ★ 測定サマリーの身長・体重は選手マスタの値を優先表示
+        const sHeight = targetPlayer.height || getLatestVal('height') || '-';
+        const sWeight = targetPlayer.weight || getLatestVal('weight') || '-';
 
         return (
             <div className="w-full pb-20 font-sans">
@@ -793,7 +806,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                 <span className="text-[9px] text-blue-500 font-bold ml-auto">(最新測定日: {latest.date || '-'})</span>
                             </h3>
                             
-                            {/* ★ 各種目ごとに空欄でない最新値を表示 */}
+                            {/* ★ 身長・体重はマスタ優先、その他は空欄でない最新値を表示 */}
                             <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-2.5 gap-x-2">
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">身長</p><p className="text-base font-black text-[#0b1c3a]">{sHeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">体重</p><p className="text-base font-black text-[#0b1c3a]">{sWeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
@@ -815,7 +828,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">握力 (右)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('grip_r') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
                                 <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">握力 (左)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('grip_l') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
                             </div>
-                            <p className="text-[9px] text-slate-400 mt-1.5 text-right">※ 各種目の最新記録（空欄を除く）を表示しています</p>
+                            <p className="text-[9px] text-slate-400 mt-1.5 text-right">※ 身長・体重は選手マスタ優先、その他は空欄を除く最新記録を表示しています</p>
                         </div>
                     </div>
 
