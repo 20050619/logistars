@@ -7,6 +7,7 @@ const CATEGORIES = [
     {
         id: 1, title: 'スピード・アジリティ',
         items: [
+            { key: 'sprint_20m', label: '20mダッシュ', unit: '秒', reverseGoodBad: true },
             { key: 'sprint_30m', label: '30m走', unit: '秒', reverseGoodBad: true },
             { key: 'back_run_10m', label: 'バック走10m', unit: '秒', reverseGoodBad: true },
             { key: 'side_steps', label: '反復横跳び (20秒)', unit: '回', reverseGoodBad: false }
@@ -27,7 +28,8 @@ const CATEGORIES = [
             { key: 'vertical_jump', label: '垂直跳び (最高到達点)', unit: 'cm', reverseGoodBad: false },
             { key: 'broad_jump', label: '立ち幅跳び', unit: 'cm', reverseGoodBad: false },
             { key: 'triple_jump', label: '立ち3段跳び', unit: 'm', reverseGoodBad: false },
-            { key: 'med_ball', label: 'メディシンボール投げ (3kg)', unit: 'm', reverseGoodBad: false }
+            { key: 'med_ball_under', label: 'メディシンボール下投げ', unit: 'm', reverseGoodBad: false },
+            { key: 'med_ball_back', label: 'メディシンボール後ろ投げ', unit: 'm', reverseGoodBad: false }
         ]
     },
     {
@@ -259,8 +261,6 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         return displayPlayers.find(p => String(p.id) === String(selectedPlayerId)) || displayPlayers[0];
     }, [displayPlayers, selectedPlayerId]);
 
-    // ★ この画面のデータを編集・追加できる権限があるか判定
-    // 管理者・コーチは全員分OK、選手アカウントは「自分自身の選手データ」のみOK
     const canEditTargetPlayer = useMemo(() => {
         if (isAdminOrCoach) return true;
         if (isPlayerRole && linkedPlayerId && String(targetPlayer.id) === String(linkedPlayerId)) {
@@ -286,11 +286,31 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                     return true;
                 }
             })
-            .sort((a,b) => new Date(b.date) - new Date(a.date));
+            .sort((a,b) => new Date(b.date) - new Date(a.date) || b.id - a.id);
     }, [records, targetPlayer.id, filterMode, selectedYear, startDate, endDate]);
 
+    // ★ 種目ごとに「空欄ではない最新値」と「その1つ前の値」を取得するヘルパー
+    const getLatestVal = (key) => {
+        for (const r of targetRecords) {
+            if (r[key] !== undefined && r[key] !== null && r[key] !== '') {
+                return r[key];
+            }
+        }
+        return undefined;
+    };
+
+    const getPrevVal = (key) => {
+        let foundFirst = false;
+        for (const r of targetRecords) {
+            if (r[key] !== undefined && r[key] !== null && r[key] !== '') {
+                if (foundFirst) return r[key];
+                foundFirst = true;
+            }
+        }
+        return undefined;
+    };
+
     const latest = targetRecords[0] || {};
-    const previous = targetRecords[1] || {};
 
     const getBestRecord = (key, reverse) => {
         const vals = targetRecords.map(r => parseFloat(r[key])).filter(v => !isNaN(v));
@@ -312,17 +332,11 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     };
 
     const openNewInput = () => {
-        // 選手ログイン時は必ず自分自身の選手IDにセットして入力を開始する
-        let basePlayer = targetPlayer;
         if (isPlayerRole && linkedPlayerId) {
             setSelectedPlayerId(String(linkedPlayerId));
-            const selfP = displayPlayers.find(p => String(p.id) === String(linkedPlayerId));
-            if (selfP) basePlayer = selfP;
         }
-        setFormData({
-            height: basePlayer.height || '',
-            weight: basePlayer.weight || ''
-        });
+        // ★ 身長・体重を自動で入れず、空欄からスタートさせる
+        setFormData({});
         setMemo('');
         setInputDate(new Date().toISOString().split('T')[0]);
         setMeasurer(isPlayerRole ? '選手本人入力' : '山岸コーチ');
@@ -343,25 +357,50 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         setFormData(prev => ({ ...prev, [key]: value }));
     };
 
-    // ★ データベース（Render）へ身体能力データを保存・更新する
+    // ★ 同じ選手・同じ測定日のレコードがあれば上書きではなくマージ更新（PATCH）
     const handleSave = async () => {
         const saveTargetId = isPlayerRole && linkedPlayerId ? String(linkedPlayerId) : String(targetPlayer.id);
         if (!saveTargetId) {
             Swal.fire('エラー', '選手が選択されていません', 'error');
             return;
         }
-        const { id, playerId, date, measurer: m, memo: mem, ...cleanMeasurements } = formData;
+
+        const { id, playerId, date, measurer: m, memo: mem, ...rawMeasurements } = formData;
+
+        // 空欄を除外して、今回入力された値だけを抽出
+        const nonEmptyNew = {};
+        Object.entries(rawMeasurements).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && String(v).trim() !== '') {
+                nonEmptyNew[k] = v;
+            }
+        });
+
+        // 編集モードでなく新規追加のとき、同日レコードがあればそこにマージする
+        const existingSameDay = !editingRecordId
+            ? records.find(r => String(r.playerId) === String(saveTargetId) && r.date === inputDate)
+            : null;
+
+        let targetIdToPatch = editingRecordId || (existingSameDay ? existingSameDay.id : null);
+        let mergedMeasurements = nonEmptyNew;
+
+        if (existingSameDay) {
+            const { id: exId, playerId: exPid, date: exDate, measurer: exM, memo: exMemo, ...exMeasurements } = existingSameDay;
+            mergedMeasurements = { ...exMeasurements, ...nonEmptyNew };
+        } else if (editingRecordId) {
+            mergedMeasurements = rawMeasurements;
+        }
+
         const payload = {
             playerId: parseInt(saveTargetId, 10),
             date: inputDate,
             measurer: measurer,
-            memo: memo,
-            measurements: cleanMeasurements
+            memo: memo || (existingSameDay ? existingSameDay.memo || '' : ''),
+            measurements: mergedMeasurements
         };
 
         try {
-            const url = editingRecordId ? `${API_BASE}/physical-records/${editingRecordId}/` : `${API_BASE}/physical-records/`;
-            const method = editingRecordId ? 'PATCH' : 'POST';
+            const url = targetIdToPatch ? `${API_BASE}/physical-records/${targetIdToPatch}/` : `${API_BASE}/physical-records/`;
+            const method = targetIdToPatch ? 'PATCH' : 'POST';
             const res = await fetch(url, {
                 method,
                 headers: { 'Content-Type': 'application/json' },
@@ -369,7 +408,13 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
             });
             if (res.ok) {
                 await fetchPhysicalRecords();
-                Swal.fire({ title: editingRecordId ? '更新完了' : '保存完了', text: '身体能力データをデータベースに保存しました。', icon: 'success', timer: 1500, showConfirmButton: false });
+                Swal.fire({
+                    title: targetIdToPatch ? '更新完了（同日データ統合）' : '保存完了',
+                    text: existingSameDay ? '同じ日の既存記録に今回の種目を追加・統合しました。' : '身体能力データをデータベースに保存しました。',
+                    icon: 'success',
+                    timer: 1800,
+                    showConfirmButton: false
+                });
                 setViewMode('dashboard');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             } else {
@@ -380,7 +425,6 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         }
     };
 
-    // ★ データベース（Render）から身体能力データを削除する
     const handleDelete = (id) => {
         Swal.fire({
             title: '記録の削除', text: 'この測定記録をデータベースから削除しますか？', icon: 'warning',
@@ -398,22 +442,6 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                 }
             }
         });
-    };
-
-    const requestSort = (key) => {
-        let direction = 'desc';
-        if (sortConfig.key === key && sortConfig.direction === 'desc') {
-            direction = 'asc';
-        }
-        if (key === 'number') {
-            direction = sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc';
-        }
-        setSortConfig({ key, direction });
-    };
-
-    const getSortIcon = (key) => {
-        if (sortConfig.key !== key) return '↕';
-        return sortConfig.direction === 'asc' ? '↑' : '↓';
     };
 
     const FilterControls = () => (
@@ -478,8 +506,8 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                     </thead>
                     <tbody className="divide-y divide-dashed divide-slate-100">
                         {cat.items.map(item => {
-                            const valL = latest[item.key];
-                            const valP = previous[item.key];
+                            const valL = getLatestVal(item.key);
+                            const valP = getPrevVal(item.key);
                             const best = getBestRecord(item.key, item.reverseGoodBad);
                             return (
                                 <tr key={item.key} className="hover:bg-slate-50 transition-colors">
@@ -497,11 +525,12 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
         </div>
     );
 
+    // ★ グラフをコンパクト（高さ220px前後）に調整
     const SvgLineChart = () => {
         const chartData = [...targetRecords].reverse();
-        if (chartData.length === 0) return <div className="text-center text-slate-400 text-xs py-10">データがありません</div>;
+        if (chartData.length === 0) return <div className="text-center text-slate-400 text-xs py-6">データがありません</div>;
 
-        const w = 800; const h = 220; const padding = { top: 20, right: 40, bottom: 30, left: 40 };
+        const w = 900; const h = 190; const padding = { top: 16, right: 30, bottom: 26, left: 36 };
         const innerW = w - padding.left - padding.right;
         const innerH = h - padding.top - padding.bottom;
         
@@ -515,48 +544,50 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
         const yTicks = [0, 60, 120, 180, 240, 300];
         const maxY = 300; 
-        const getY = (val) => padding.top + innerH - (val / maxY) * innerH;
+        const getY = (val) => padding.top + innerH - (Math.min(maxY, val) / maxY) * innerH;
         const getX = (idx) => padding.left + (idx * (innerW / (chartData.length - 1 || 1)));
 
         return (
             <div className="w-full overflow-x-auto hide-scrollbar">
-                <div className="min-w-[600px]">
-                    <div className="flex flex-wrap gap-4 text-[9px] font-bold mb-2 ml-10">
+                <div className="min-w-[560px]">
+                    <div className="flex flex-wrap gap-3 text-[10px] font-bold mb-1.5 ml-8">
                         {lines.map((l, i) => (
                             <span key={i} className="flex items-center gap-1"><span style={{color: l.color}}>●</span> {l.label}</span>
                         ))}
                     </div>
-                    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto drop-shadow-sm bg-slate-50/50 rounded-lg border border-slate-100">
-                        {yTicks.map(val => {
-                            const y = getY(val);
-                            return (
-                                <g key={`grid-${val}`}>
-                                    <line x1={padding.left} y1={y} x2={w - padding.right} y2={y} stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
-                                    <text x={padding.left - 10} y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="10">{val}</text>
-                                </g>
-                            );
-                        })}
-                        {chartData.map((d, i) => {
-                            const x = getX(i);
-                            return (
-                                <g key={`x-${i}`}>
-                                    <line x1={x} y1={padding.top} x2={x} y2={h - padding.bottom} stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
-                                    <text x={x} y={h - 10} textAnchor="middle" fill="#64748b" fontSize="10" fontWeight="bold">{d.date.replace(/-/g, '/')}</text>
-                                </g>
-                            );
-                        })}
-                        {lines.map(line => {
-                            const points = chartData.map((d, i) => `${getX(i)},${getY(parseFloat(d[line.key]) || 0)}`).join(' ');
-                            return (
-                                <g key={line.key}>
-                                    <polyline points={points} fill="none" stroke={line.color} strokeWidth="2" />
-                                    {chartData.map((d, i) => (
-                                        <circle key={i} cx={getX(i)} cy={getY(parseFloat(d[line.key]) || 0)} r="3.5" fill="white" stroke={line.color} strokeWidth="2" />
-                                    ))}
-                                </g>
-                            );
-                        })}
-                    </svg>
+                    <div className="w-full max-h-[220px] flex items-center justify-center">
+                        <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[200px] drop-shadow-sm bg-slate-50/50 rounded-lg border border-slate-100" preserveAspectRatio="xMidYMid meet">
+                            {yTicks.map(val => {
+                                const y = getY(val);
+                                return (
+                                    <g key={`grid-${val}`}>
+                                        <line x1={padding.left} y1={y} x2={w - padding.right} y2={y} stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
+                                        <text x={padding.left - 8} y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="9">{val}</text>
+                                    </g>
+                                );
+                            })}
+                            {chartData.map((d, i) => {
+                                const x = getX(i);
+                                return (
+                                    <g key={`x-${i}`}>
+                                        <line x1={x} y1={padding.top} x2={x} y2={h - padding.bottom} stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
+                                        <text x={x} y={h - 8} textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="bold">{d.date.substring(5).replace(/-/g, '/')}</text>
+                                    </g>
+                                );
+                            })}
+                            {lines.map(line => {
+                                const points = chartData.map((d, i) => `${getX(i)},${getY(parseFloat(d[line.key]) || 0)}`).join(' ');
+                                return (
+                                    <g key={line.key}>
+                                        <polyline points={points} fill="none" stroke={line.color} strokeWidth="2" />
+                                        {chartData.map((d, i) => (
+                                            <circle key={i} cx={getX(i)} cy={getY(parseFloat(d[line.key]) || 0)} r="3" fill="white" stroke={line.color} strokeWidth="1.8" />
+                                        ))}
+                                    </g>
+                                );
+                            })}
+                        </svg>
+                    </div>
                 </div>
             </div>
         );
@@ -672,6 +703,9 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
     }
 
     if (viewMode === 'dashboard') {
+        const sHeight = getLatestVal('height') || targetPlayer.height || '-';
+        const sWeight = getLatestVal('weight') || targetPlayer.weight || '-';
+
         return (
             <div className="w-full pb-20 font-sans">
                 <div className="bg-[#0b1c3a] text-white overflow-hidden shadow-lg border-b border-blue-900 mb-6 relative">
@@ -716,8 +750,8 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
 
                 <div className="p-4 md:p-6 bg-slate-50 min-h-screen border-x border-b border-slate-200 shadow-sm space-y-4">
                     
-                    <div className="bg-white border border-slate-200 shadow-sm rounded-xl flex flex-col xl:flex-row p-6 gap-8 relative overflow-hidden">
-                        <div className="flex gap-5 xl:w-[320px] xl:border-r border-dashed border-slate-300 xl:pr-8">
+                    <div className="bg-white border border-slate-200 shadow-sm rounded-xl flex flex-col xl:flex-row p-5 gap-6 relative overflow-hidden">
+                        <div className="flex gap-5 xl:w-[320px] xl:border-r border-dashed border-slate-300 xl:pr-6">
                             <div className="w-24 h-28 bg-slate-100 rounded-lg overflow-hidden border border-slate-200 shrink-0 shadow-sm flex items-center justify-center">
                                 {targetPlayer.photo ? <img src={targetPlayer.photo} alt="face" className="w-full h-full object-cover" /> : <span className="text-4xl text-slate-300">👤</span>}
                             </div>
@@ -751,7 +785,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                         </div>
 
                         <div className="flex-1">
-                            <h3 className="text-xs font-bold text-slate-700 mb-4 flex items-center gap-2">
+                            <h3 className="text-xs font-bold text-slate-700 mb-3 flex items-center gap-2">
                                 測定サマリー 
                                 <span className="text-[9px] font-normal text-slate-400 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                                     {filterMode === 'year' ? `${selectedYear}年度` : `${startDate || '設定なし'} 〜 ${endDate || '設定なし'}`}
@@ -759,31 +793,34 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                 <span className="text-[9px] text-blue-500 font-bold ml-auto">(最新測定日: {latest.date || '-'})</span>
                             </h3>
                             
-                            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-5 gap-y-4 gap-x-2">
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-1">身長</p><p className="text-lg font-black text-[#0b1c3a]">{latest.height || targetPlayer.height || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-1">体重</p><p className="text-lg font-black text-[#0b1c3a]">{latest.weight || targetPlayer.weight || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-1">BMI</p><p className="text-lg font-black text-blue-700">{calcBMI(latest.height || targetPlayer.height, latest.weight || targetPlayer.weight)}</p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-1">体脂肪率</p><p className="text-lg font-black text-blue-700">{latest.body_fat || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">%</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-1">筋肉量</p><p className="text-lg font-black text-blue-700">{latest.muscle_mass || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                            {/* ★ 各種目ごとに空欄でない最新値を表示 */}
+                            <div className="grid grid-cols-3 sm:grid-cols-6 gap-y-2.5 gap-x-2">
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">身長</p><p className="text-base font-black text-[#0b1c3a]">{sHeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">体重</p><p className="text-base font-black text-[#0b1c3a]">{sWeight}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">BMI</p><p className="text-base font-black text-blue-700">{calcBMI(sHeight === '-' ? 0 : sHeight, sWeight === '-' ? 0 : sWeight)}</p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">体脂肪率</p><p className="text-base font-black text-blue-700">{getLatestVal('body_fat') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">%</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center bg-blue-50/30"><p className="text-[9px] text-slate-500 mb-0.5">筋肉量</p><p className="text-base font-black text-blue-700">{getLatestVal('muscle_mass') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">20mダッシュ</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('sprint_20m') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">秒</span></p></div>
                                 
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">垂直跳び</p><p className="text-lg font-black text-[#0b1c3a]">{latest.vertical_jump || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">立ち幅跳び</p><p className="text-lg font-black text-[#0b1c3a]">{latest.broad_jump || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">30m走</p><p className="text-lg font-black text-[#0b1c3a]">{latest.sprint_30m || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">秒</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">バック走10m</p><p className="text-lg font-black text-[#0b1c3a]">{latest.back_run_10m || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">秒</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">反復横跳び</p><p className="text-lg font-black text-[#0b1c3a]">{latest.side_steps || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">回</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">垂直跳び</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('vertical_jump') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">立ち幅跳び</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('broad_jump') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">cm</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">30m走</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('sprint_30m') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">秒</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">バック走10m</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('back_run_10m') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">秒</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">反復横跳び</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('side_steps') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">回</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">メディシン(下)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('med_ball_under') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">m</span></p></div>
                                 
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">スクワット</p><p className="text-lg font-black text-[#0b1c3a]">{latest.squat || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">デッドリフト</p><p className="text-lg font-black text-[#0b1c3a]">{latest.deadlift || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">メディシンボール</p><p className="text-lg font-black text-[#0b1c3a]">{latest.med_ball || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">m</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">握力 (右)</p><p className="text-lg font-black text-[#0b1c3a]">{latest.grip_r || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
-                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-1">握力 (左)</p><p className="text-lg font-black text-[#0b1c3a]">{latest.grip_l || '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">スクワット</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('squat') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">デッドリフト</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('deadlift') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">メディシン(後)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('med_ball_back') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">m</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">握力 (右)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('grip_r') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
+                                <div className="border border-dashed border-slate-200 rounded p-2 text-center"><p className="text-[9px] text-slate-500 mb-0.5">握力 (左)</p><p className="text-base font-black text-[#0b1c3a]">{getLatestVal('grip_l') ?? '-'}<span className="text-[9px] ml-0.5 text-slate-400 font-normal">kg</span></p></div>
                             </div>
-                            <p className="text-[9px] text-slate-400 mt-2 text-right">※ 前回測定日 ({previous.date || '-'}) 比較</p>
+                            <p className="text-[9px] text-slate-400 mt-1.5 text-right">※ 各種目の最新記録（空欄を除く）を表示しています</p>
                         </div>
                     </div>
 
-                    <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-6">
-                        <div className="flex justify-between items-center mb-4">
+                    <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-4">
+                        <div className="flex justify-between items-center mb-2">
                             <h3 className="text-xs font-bold text-slate-700 border-l-4 border-[#0b1c3a] pl-2">身体能力推移グラフ</h3>
                         </div>
                         <SvgLineChart />
@@ -930,7 +967,7 @@ export default function PhysicalData({ players = [], userRole = 'admin', linkedP
                                                     />
                                                 </td>
                                                 <td className="py-3.5 text-slate-500">{item.unit}</td>
-                                                <td className="py-3.5 text-slate-300 font-mono">{previous[item.key] || '-'}</td>
+                                                <td className="py-3.5 text-slate-300 font-mono">{getLatestVal(item.key) || '-'}</td>
                                             </tr>
                                         ))}
                                     </tbody>
