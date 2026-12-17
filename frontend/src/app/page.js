@@ -88,6 +88,36 @@ export default function Home() {
     const [currentUserId, setCurrentUserId] = useState(null);
     const [includeRetiredStats, setIncludeRetiredStats] = useState(false);
 
+    // ★ 運用管理者がチーム画面を閲覧中かどうか（完全閲覧専用モード）
+    const isReadOnlySupport = isSuperAdminMode && Boolean(teamId);
+
+    // ★ 通信レベルでの完全ロック（POST / PUT / PATCH / DELETE をすべて自動ブロック）
+    useEffect(() => {
+        if (!isReadOnlySupport) return;
+
+        const originalFetch = window.fetch;
+        window.fetch = async (input, init = {}) => {
+            const method = (init.method || 'GET').toUpperCase();
+            if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: '閲覧専用モード',
+                    text: '運用管理者サポート閲覧中は、データの登録・編集・削除・保存はできません。',
+                    confirmButtonText: '閉じる'
+                });
+                return new Response(
+                    JSON.stringify({ error: 'Read-only mode: modifications are disabled for super admin support sessions.' }),
+                    { status: 403, headers: { 'Content-Type': 'application/json' } }
+                );
+            }
+            return originalFetch(input, init);
+        };
+
+        return () => {
+            window.fetch = originalFetch;
+        };
+    }, [isReadOnlySupport]);
+
     useEffect(() => {
         try {
             const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
@@ -102,7 +132,7 @@ export default function Home() {
                     setCurrentUserId(parsed.currentUserId ?? null);
                     setLinkedPlayerId(parsed.linkedPlayerId ?? null);
                     if (parsed.activeMenu) setActiveMenu(parsed.activeMenu);
-                    if (parsed.mustChangePassword) {
+                    if (parsed.mustChangePassword && !parsed.isSuperAdminMode) {
                         setMustChangePassword(true);
                         setIsPasswordModalOpen(true);
                     }
@@ -356,6 +386,7 @@ export default function Home() {
     }, [selectedGame, gameBattingResults, atBatRecords, activePlayersData]);
 
     const handleLogoChange = (e) => {
+        if (isReadOnlySupport) return;
         const file = e.target.files[0];
         if (file) {
             const reader = new FileReader();
@@ -365,6 +396,7 @@ export default function Home() {
     };
 
     const handleSaveTeamInfo = async () => {
+        if (isReadOnlySupport) return;
         setIsSavingTeam(true);
         if (teamLogo) localStorage.setItem('logistars_team_logo', teamLogo);
         else localStorage.removeItem('logistars_team_logo');
@@ -413,12 +445,14 @@ export default function Home() {
     };
 
     const openNewPlayerModal = () => {
+        if (isReadOnlySupport) return;
         setEditingPlayer(null);
         setPlayerForm({ number: '', name: '', birth_date: '', height: '', weight: '', position: '投手', batting_hand: '右投右打', photo: '', retirementDate: '' });
         setIsPlayerModalOpen(true);
     };
 
     const openEditPlayerModal = (player) => {
+        if (isReadOnlySupport) return;
         setEditingPlayer(player);
         setPlayerForm({
             number: player.number !== null && player.number !== undefined ? player.number : '',
@@ -436,6 +470,7 @@ export default function Home() {
 
     const handleSavePlayer = async (e) => {
         if (e && e.preventDefault) e.preventDefault();
+        if (isReadOnlySupport) return;
         if (!playerForm.name || playerForm.name.trim() === '') { Swal.fire('入力エラー', '選手名は必須です', 'warning'); return; }
         if (!teamId) { Swal.fire('エラー', 'チームが読み込まれていません', 'error'); return; }
 
@@ -465,6 +500,7 @@ export default function Home() {
     };
 
     const handleRetirePlayer = (player) => {
+        if (isReadOnlySupport) return;
         Swal.fire({ title: `${player.name} 選手の退団処理`, input: 'date', showCancelButton: true, confirmButtonText: '退団を設定する' }).then(async (res) => {
             if (res.isConfirmed) {
                 try {
@@ -476,6 +512,7 @@ export default function Home() {
     };
 
     const handleCancelRetire = (player) => {
+        if (isReadOnlySupport) return;
         Swal.fire({ title: '退団の取り消し', showCancelButton: true, confirmButtonText: '復帰させる' }).then(async (res) => {
             if (res.isConfirmed) {
                 try {
@@ -487,15 +524,18 @@ export default function Home() {
     };
 
     const openNewGameModal = () => {
+        if (isReadOnlySupport) return;
         setEditingGame(null); setNewGame({ date: '', opponent: '', game_type: '公式戦', location: '', status: '予定' }); setIsGameModalOpen(true);
     };
 
     const openEditGameModal = (game) => {
+        if (isReadOnlySupport) return;
         setEditingGame(game); setNewGame({ date: game.date, opponent: game.opponent, game_type: game.game_type, location: game.location || '', status: game.status }); setIsGameModalOpen(true);
     };
 
     const handleSaveGame = async (e) => {
         e.preventDefault();
+        if (isReadOnlySupport) return;
         if (!newGame.date || !newGame.opponent) { Swal.fire('入力エラー', '日付と対戦相手は必須です', 'warning'); return; }
 
         setIsSubmitting(true);
@@ -511,6 +551,7 @@ export default function Home() {
     };
 
     const handleDeleteGame = (game) => {
+        if (isReadOnlySupport) return;
         Swal.fire({
             title: '本当に削除しますか？', text: "この試合のスコアや取込データも全て消去されます。", icon: 'warning',
             showCancelButton: true, confirmButtonColor: '#d33', cancelButtonColor: '#3085d6', confirmButtonText: '削除する', cancelButtonText: 'キャンセル'
@@ -526,6 +567,7 @@ export default function Home() {
     };
 
     const handleSaveScore = async (scoreData) => {
+        if (isReadOnlySupport) return;
         try {
             const res = await fetch(`${API_BASE}/games/${selectedGame.id}/`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scoreData) });
             if (res.ok) {
@@ -538,6 +580,7 @@ export default function Home() {
     };
 
     const handleExcelUpload = async (e) => {
+        if (isReadOnlySupport) return;
         const file = e.target.files[0];
         if (!file || !selectedGame) return;
 
@@ -551,7 +594,7 @@ export default function Home() {
         } catch (error) { Swal.fire({ title: '取込エラー', text: '通信に失敗しました', icon: 'error' }); }
         finally { setIsUploading(false); e.target.value = ''; }
     };
-    const triggerFileInput = (type) => { setUploadType(type); if (fileInputRef.current) fileInputRef.current.click(); };
+    const triggerFileInput = (type) => { if (isReadOnlySupport) return; setUploadType(type); if (fileInputRef.current) fileInputRef.current.click(); };
     const openGameDetail = (game) => { setSelectedGame(game); fetchExcelResults(game.id); };
 
     const downloadTemplate = (type) => {
@@ -595,7 +638,7 @@ export default function Home() {
     // 運用管理者が特定のチームの画面へ入ってサポート・確認する
     const handleEnterTeamAsSuperAdmin = (team) => {
         setTeamId(team.id);
-        setUserRole('admin');
+        setUserRole('executive');
         setActiveMenu('サマリーダッシュボード');
         setSelectedGame(null);
         setSelectedPlayer(null);
@@ -629,6 +672,7 @@ export default function Home() {
     };
 
     const handlePasswordUpdate = async () => {
+        if (isReadOnlySupport) return;
         if (!passwordForm.current || !passwordForm.new) {
             Swal.fire('エラー', '入力されていない項目があります', 'error');
             return;
@@ -685,7 +729,7 @@ export default function Home() {
             { name: '投手データ', icon: '⚾', short: '投手' },
             { name: '身体能力データ', icon: '🏃', short: '身体能力' }
         ]
-        : userRole === 'executive'
+        : (userRole === 'executive' || isReadOnlySupport)
             ? [
                 { name: 'サマリーダッシュボード', icon: '📊', short: 'サマリー' },
                 { name: '試合管理', icon: '⚾', short: '試合管理' },
@@ -797,22 +841,26 @@ export default function Home() {
         );
     }
 
+    const canEditAdmin = userRole === 'admin' && !isReadOnlySupport;
+
     return (
         <div className="flex flex-col min-h-screen bg-slate-50 font-sans text-slate-800">
-            {/* 運用管理者が個別チーム画面を開いているときの戻りバー */}
-            {isSuperAdminMode && teamId && (
-                <div className="bg-cyan-950 text-cyan-100 px-4 py-2 text-xs font-bold flex items-center justify-between border-b border-cyan-700 z-40">
-                    <span>👑 運用管理者サポート閲覧中：「{teamName}」の画面を表示しています</span>
+            {/* ★ 運用管理者が個別チーム画面を開いているときの完全閲覧専用バー */}
+            {isReadOnlySupport && (
+                <div className="bg-red-900 text-red-50 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b border-red-700 z-50 sticky top-0 shadow-md">
+                    <span className="flex items-center gap-2">
+                        🔒 <span>運用サポート <strong>閲覧専用モード</strong>：「{teamName}」の画面を表示中（データの登録・編集・削除はできません）</span>
+                    </span>
                     <button
                         onClick={handleBackToSuperAdmin}
-                        className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 px-3 py-1 rounded-lg font-black text-[11px] shadow-xs"
+                        className="bg-white hover:bg-red-50 text-red-900 px-3 py-1 rounded-lg font-black text-[11px] shadow-xs transition-colors"
                     >
                         ← 運用管理者コンソールに戻る
                     </button>
                 </div>
             )}
 
-            {isPlayerModalOpen && (
+            {isPlayerModalOpen && !isReadOnlySupport && (
                 <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[100] p-4">
                     <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-fade-in max-h-[95vh] overflow-y-auto">
                         <div className="bg-[#0b1c3a] text-white px-4 py-3 flex justify-between items-center">
@@ -871,7 +919,7 @@ export default function Home() {
                 </div>
             )}
 
-            {isGameModalOpen && (
+            {isGameModalOpen && !isReadOnlySupport && (
                 <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[100] p-4">
                     <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-in">
                         <div className="bg-[#0b1c3a] text-white px-4 py-3 flex justify-between items-center">
@@ -914,11 +962,11 @@ export default function Home() {
                 </div>
             )}
 
-            {isScoreModalOpen && selectedGame && (
+            {isScoreModalOpen && selectedGame && !isReadOnlySupport && (
                 <ScoreboardModal isOpen={isScoreModalOpen} game={selectedGame} teamName={teamName} onClose={() => setIsScoreModalOpen(false)} onSave={handleSaveScore} />
             )}
 
-            {isMobileInputOpen && selectedGame ? (
+            {isMobileInputOpen && selectedGame && !isReadOnlySupport ? (
                 <MobileInput game={selectedGame} players={activePlayersData} teamName={teamName} historyLogs={mobileHistoryLogs} setHistoryLogs={setMobileHistoryLogs} pitchingResults={gamePitchingResults} onBack={() => { setIsMobileInputOpen(false); setSelectedGame(null); fetchAllResults(); }} loggedInPlayerId={linkedPlayerId} />
             ) : (
                 <>
@@ -966,14 +1014,14 @@ export default function Home() {
 
                         {activeMenu === 'サマリーダッシュボード' && <div className="p-0 md:p-6"><Dashboard teamId={teamId} teamName={teamName} games={gamesData} /></div>}
 
-                        {activeMenu === '打撃データ' && <BattingData players={playersData} allResults={allBattingResults} atBatRecords={atBatRecords} games={gamesData} userRole={userRole} linkedPlayerId={linkedPlayerId} currentPlayer={currentPlayer} />}
-                        {activeMenu === '投手データ' && <PitchingData players={playersData} allResults={allPitchingResults} pitchRecords={pitchRecords} atBatRecords={atBatRecords} games={gamesData} userRole={userRole} linkedPlayerId={linkedPlayerId} currentPlayer={currentPlayer} />}
+                        {activeMenu === '打撃データ' && <BattingData players={playersData} allResults={allBattingResults} atBatRecords={atBatRecords} games={gamesData} userRole={isReadOnlySupport ? 'executive' : userRole} linkedPlayerId={linkedPlayerId} currentPlayer={currentPlayer} />}
+                        {activeMenu === '投手データ' && <PitchingData players={playersData} allResults={allPitchingResults} pitchRecords={pitchRecords} atBatRecords={atBatRecords} games={gamesData} userRole={isReadOnlySupport ? 'executive' : userRole} linkedPlayerId={linkedPlayerId} currentPlayer={currentPlayer} />}
 
-                        {activeMenu === '身体能力データ' && <PhysicalData teamId={teamId} players={playersData} userRole={userRole} linkedPlayerId={linkedPlayerId} />}
+                        {activeMenu === '身体能力データ' && <PhysicalData teamId={teamId} players={playersData} userRole={isReadOnlySupport ? 'player' : userRole} linkedPlayerId={isReadOnlySupport ? null : linkedPlayerId} />}
 
                         {activeMenu === '退団選手記録' && <RetiredPlayers players={playersData} battingResults={allBattingResults} pitchingResults={allPitchingResults} games={gamesData} />}
 
-                        {activeMenu === '設定' && userRole === 'admin' && (
+                        {activeMenu === '設定' && canEditAdmin && (
                             <div className="w-full animate-fade-in pb-20 font-sans">
                                 <div className="bg-[#0b1c3a] text-white overflow-hidden shadow-md border-b border-blue-500">
                                     <div className="px-4 md:px-6 py-4 border-b border-[#1e3a8a] flex flex-col md:flex-row md:justify-between md:items-end bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] gap-4">
@@ -1095,7 +1143,7 @@ export default function Home() {
                                             </h2>
                                             <p className="text-[10px] text-cyan-200/80 mt-0.5 tracking-widest uppercase">Team Roster & Player Profiles</p>
                                         </div>
-                                        {userRole === 'admin' && (
+                                        {canEditAdmin && (
                                             <button onClick={openNewPlayerModal} className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 text-white rounded-xl text-xs font-black shadow-md w-full sm:w-auto">
                                                 <span>＋</span>
                                                 <span>新規選手を登録</span>
@@ -1133,7 +1181,7 @@ export default function Home() {
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                        {userRole === 'admin' && (
+                                                        {canEditAdmin && (
                                                             <div className="flex items-center gap-1.5 shrink-0">
                                                                 <button onClick={() => openEditPlayerModal(p)} className="px-2.5 py-2 bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold">✏️ 編集</button>
                                                                 {p.retirementDate ? (
@@ -1157,7 +1205,7 @@ export default function Home() {
                                                     <th className="text-left pl-4">選手名</th>
                                                     <th>ポジション</th>
                                                     <th>投打</th>
-                                                    {userRole === 'admin' && <th>アクション</th>}
+                                                    {canEditAdmin && <th>アクション</th>}
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-100">
@@ -1181,7 +1229,7 @@ export default function Home() {
                                                             </td>
                                                             <td className="py-3 text-slate-600">{p.position || '-'}</td>
                                                             <td className="py-3 text-slate-600">{p.batting_hand || '-'}</td>
-                                                            {userRole === 'admin' && (
+                                                            {canEditAdmin && (
                                                                 <td className="py-3 flex justify-center gap-2">
                                                                     <button onClick={() => openEditPlayerModal(p)} className="bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded text-[10px] font-bold">✏️ 編集</button>
                                                                     {p.retirementDate ? (
@@ -1212,7 +1260,7 @@ export default function Home() {
                                             <p className="text-[10px] text-cyan-200/80 mt-0.5 tracking-widest uppercase">Game Schedule & Results</p>
                                         </div>
 
-                                        {userRole === 'admin' && (
+                                        {canEditAdmin && (
                                             <button onClick={openNewGameModal} className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 text-white rounded-xl text-xs font-black shadow-md w-full sm:w-auto">
                                                 <span>＋</span>
                                                 <span>新規試合(予定)を追加</span>
@@ -1268,14 +1316,14 @@ export default function Home() {
                                                             </div>
                                                             <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
                                                                 <button onClick={() => openGameDetail(game)} className="flex-1 text-xs bg-[#0b1c3a] text-white py-2.5 rounded-lg font-bold">📊 詳細・成績</button>
-                                                                {userRole !== 'executive' && (
+                                                                {userRole !== 'executive' && !isReadOnlySupport && (
                                                                     !isFuture ? (
                                                                         <button onClick={() => { setSelectedGame(game); setIsMobileInputOpen(true); }} className="flex-1 text-xs bg-emerald-600 text-white py-2.5 rounded-lg font-bold">📱 試合入力</button>
                                                                     ) : (
                                                                         <button disabled className="flex-1 text-xs bg-slate-200 text-slate-400 py-2.5 rounded-lg font-bold">🔒 試合前</button>
                                                                     )
                                                                 )}
-                                                                {userRole === 'admin' && (
+                                                                {canEditAdmin && (
                                                                     <div className="flex items-center gap-1.5 shrink-0">
                                                                         <button onClick={() => openEditGameModal(game)} className="p-2.5 bg-white text-slate-600 border border-slate-300 rounded-lg text-xs font-bold">✏️</button>
                                                                         <button onClick={() => handleDeleteGame(game)} className="p-2.5 bg-red-50 text-red-500 border border-red-200 rounded-lg text-xs font-bold">🗑️</button>
@@ -1316,14 +1364,14 @@ export default function Home() {
                                                                     <td className="px-4 py-3 text-center">
                                                                         <div className="grid grid-cols-2 gap-2 w-[160px] mx-auto">
                                                                             <button onClick={() => openGameDetail(game)} className="text-[10px] bg-[#0b1c3a] text-white px-2 py-2 rounded-md font-bold">📊 詳細</button>
-                                                                            {userRole !== 'executive' && (
+                                                                            {userRole !== 'executive' && !isReadOnlySupport && (
                                                                                 !isFuture ? (
                                                                                     <button onClick={() => { setSelectedGame(game); setIsMobileInputOpen(true); }} className="text-[10px] bg-[#10b981] text-white px-2 py-2 rounded-md font-bold">📱 入力</button>
                                                                                 ) : (
                                                                                     <button disabled className="text-[10px] bg-slate-200 text-slate-400 px-2 py-2 rounded-md font-bold">🔒 予定</button>
                                                                                 )
                                                                             )}
-                                                                            {userRole === 'admin' && (
+                                                                            {canEditAdmin && (
                                                                                 <>
                                                                                     <button onClick={() => openEditGameModal(game)} className="text-[10px] bg-white text-slate-600 border border-slate-300 px-2 py-2 rounded-md font-bold">✏️ 編集</button>
                                                                                     <button onClick={() => handleDeleteGame(game)} className="text-[10px] bg-red-50 text-red-500 border border-red-200 px-2 py-2 rounded-md font-bold">🗑️ 削除</button>
@@ -1359,7 +1407,7 @@ export default function Home() {
                                                 </h2>
                                                 <p className="text-xs text-slate-600 font-bold">{selectedGame.date} ＠{selectedGame.location || '未定'}</p>
                                             </div>
-                                            {userRole === 'admin' && (
+                                            {canEditAdmin && (
                                                 <div className="text-right shrink-0">
                                                     <span className={`px-4 py-1.5 rounded-full text-[10px] md:text-xs font-bold mb-3 inline-block ${selectedGame.status === '試合終了' ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>{selectedGame.status}</span><br />
                                                     <button onClick={() => setIsScoreModalOpen(true)} className="bg-white border-2 border-slate-300 hover:border-[#0b1c3a] text-slate-700 px-3 py-1.5 rounded text-[10px] md:text-xs font-bold shadow-sm hidden md:inline-block">
@@ -1369,7 +1417,7 @@ export default function Home() {
                                             )}
                                         </div>
                                     </div>
-                                    {userRole === 'admin' && (
+                                    {canEditAdmin && (
                                         <button onClick={() => setIsScoreModalOpen(true)} className="w-full bg-white border-2 border-slate-300 text-slate-700 py-2 rounded text-xs font-bold md:hidden shadow-sm">
                                             ✏️ スコアボードを入力
                                         </button>
@@ -1395,7 +1443,7 @@ export default function Home() {
                                             <div className="space-y-6 animate-fade-in">
                                                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-slate-200 pb-2 mb-4 gap-2">
                                                     <div><h3 className="font-bold text-slate-800 border-l-4 border-[#0b1c3a] pl-2 text-sm md:text-base">打撃成績の管理</h3></div>
-                                                    {userRole === 'admin' && (
+                                                    {canEditAdmin && (
                                                         <div className="flex gap-2 items-center w-full md:w-auto justify-end">
                                                             <button onClick={() => downloadTemplate('batting')} className="text-[10px] text-blue-600 hover:underline mr-2 flex items-center gap-1 hidden md:flex"><span>📥</span> フォーマットDL</button>
                                                             <button onClick={() => triggerFileInput('batting')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 CSV / Excel一括取込'}</span></button>
@@ -1460,7 +1508,7 @@ export default function Home() {
                                             <div className="space-y-6 animate-fade-in">
                                                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-slate-200 pb-2 mb-4 gap-2">
                                                     <div><h3 className="font-bold text-slate-800 border-l-4 border-[#0b1c3a] pl-2 text-sm md:text-base">投手成績の管理</h3></div>
-                                                    {userRole === 'admin' && (
+                                                    {canEditAdmin && (
                                                         <div className="flex gap-2 items-center w-full md:w-auto justify-end">
                                                             <button onClick={() => downloadTemplate('pitching')} className="text-[10px] text-blue-600 hover:underline mr-2 flex items-center gap-1 hidden md:flex"><span>📥</span> フォーマットDL</button>
                                                             <button onClick={() => triggerFileInput('pitching')} disabled={isUploading} className="w-full md:w-auto justify-center bg-white border border-blue-300 text-blue-700 px-4 py-1.5 rounded text-xs font-bold shadow-sm hover:bg-blue-50 flex items-center gap-1 disabled:opacity-50"><span>{isUploading ? '送信中...' : '📄 CSV / Excel一括取込'}</span></button>
@@ -1521,7 +1569,7 @@ export default function Home() {
                 </>
             )}
 
-            {isPasswordModalOpen && (
+            {isPasswordModalOpen && !isReadOnlySupport && (
                 <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[200] flex items-center justify-center p-4 animate-fade-in">
                     <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden flex flex-col">
                         <div className="bg-[#0b1c3a] px-5 py-4 flex justify-between items-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
