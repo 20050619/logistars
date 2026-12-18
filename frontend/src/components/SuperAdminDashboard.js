@@ -218,32 +218,50 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
         }
     };
 
-    const handleDeleteTeam = (team) => {
-        Swal.fire({
-            title: `「${team.name}」を完全削除しますか？`,
+    // ★ 2段階確認のチーム削除（誤操作防止）
+    const handleDeleteTeam = async (team) => {
+        // 第1段階の確認
+        const firstConfirm = await Swal.fire({
+            title: `「${team.name}」を削除しますか？`,
             text: 'このチームに所属する選手・試合・成績・アカウントがすべて完全に削除されます。元に戻せません。',
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#d33',
-            cancelButtonColor: '#3085d6',
-            confirmButtonText: '完全に削除する',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: '次へ（最終確認）',
             cancelButtonText: 'キャンセル'
-        }).then(async (result) => {
-            if (result.isConfirmed) {
-                try {
-                    const res = await fetch(`${API_BASE}/teams/${team.id}/`, { method: 'DELETE' });
-                    if (res.ok) {
-                        if (String(selectedTeamId) === String(team.id)) {
-                            setSelectedTeamId(null);
-                        }
-                        await fetchAllData();
-                        Swal.fire('削除完了', 'チームと関連データを削除しました。', 'success');
-                    }
-                } catch (e) {
-                    Swal.fire('エラー', '削除に失敗しました', 'error');
-                }
-            }
         });
+
+        if (!firstConfirm.isConfirmed) return;
+
+        // 第2段階の最終確認（本当に削除して良いか？）
+        const secondConfirm = await Swal.fire({
+            title: '【最終確認】本当に削除して良いですか？',
+            html: `本当に <strong>「${team.name}」</strong> を完全削除します。<br/><span style="color:#dc2626;font-size:12px;">※ この操作は二度と取り消せません。</span>`,
+            icon: 'error',
+            showCancelButton: true,
+            confirmButtonColor: '#b91c1c',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'はい、完全に削除します',
+            cancelButtonText: 'やめる'
+        });
+
+        if (!secondConfirm.isConfirmed) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/teams/${team.id}/`, { method: 'DELETE' });
+            if (res.ok) {
+                if (String(selectedTeamId) === String(team.id)) {
+                    setSelectedTeamId(null);
+                }
+                await fetchAllData();
+                Swal.fire('削除完了', `「${team.name}」と関連データを削除しました。`, 'success');
+            } else {
+                Swal.fire('エラー', '削除に失敗しました', 'error');
+            }
+        } catch (e) {
+            Swal.fire('エラー', '削除に失敗しました', 'error');
+        }
     };
 
     const handleCreateSuperAdmin = async (e) => {
