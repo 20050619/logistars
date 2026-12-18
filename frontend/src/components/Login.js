@@ -31,12 +31,6 @@ export default function Login({ onLogin, teamName, teamLogo, players = [], isAdm
         try {
             // ★ 運用管理者専用URL (/admin) の場合
             if (isAdminPortal) {
-                if (userId === 'superadmin' && password === 'superadmin') {
-                    onLogin('super_admin', '運用管理者', { role: 'super_admin', username: 'superadmin', teamId: null });
-                    setIsLoading(false);
-                    return;
-                }
-
                 let usersList = dbUsers;
                 try {
                     const resU = await fetch(`${API_BASE}/users/`);
@@ -53,26 +47,24 @@ export default function Login({ onLogin, teamName, teamLogo, players = [], isAdm
                     } else {
                         onLogin('super_admin', adminUser.username, adminUser);
                     }
-                } else {
-                    setErrorMsg('ACCESS DENIED - 運用管理者IDまたはパスワードが違います');
+                    setIsLoading(false);
+                    return;
                 }
+
+                // DBに一致する運用管理者がいない場合のフォールバック
+                if (userId === 'superadmin' && password === 'superadmin') {
+                    onLogin('super_admin', '運用管理者', { role: 'super_admin', username: 'superadmin', teamId: null });
+                    setIsLoading(false);
+                    return;
+                }
+
+                setErrorMsg('ACCESS DENIED - 運用管理者IDまたはパスワードが違います');
                 setIsLoading(false);
                 return;
             }
 
             // ★ 通常URL (/) の場合（チーム利用者専用）
-            if (userId === 'admin' && password === 'admin') {
-                const defaultTeam = dbTeams[0] || null;
-                onLogin('admin', '復旧用管理者', {
-                    role: 'admin',
-                    username: '復旧用管理者',
-                    teamId: defaultTeam ? defaultTeam.id : null,
-                    teamName: defaultTeam ? defaultTeam.name : '山岸ロジスターズ'
-                });
-                setIsLoading(false);
-                return;
-            }
-
+            // 1. まず最優先でデータベースのユーザー・チームを取得して照合する
             let usersList = dbUsers;
             let teamsList = dbTeams;
             try {
@@ -124,9 +116,24 @@ export default function Login({ onLogin, teamName, teamLogo, players = [], isAdm
                     };
                     onLogin(user.role, user.username, enrichedUser);
                 }
-            } else {
-                setErrorMsg('ACCESS DENIED - IDまたはパスワードが違います');
+                setIsLoading(false);
+                return;
             }
+
+            // 2. DBに一致するユーザーが1件もなかった場合のみ、復旧用管理者フォールバックを許可
+            if (userId === 'admin' && password === 'admin') {
+                const defaultTeam = teamsList[0] || null;
+                onLogin('admin', '復旧用管理者', {
+                    role: 'admin',
+                    username: '復旧用管理者',
+                    teamId: defaultTeam ? defaultTeam.id : null,
+                    teamName: defaultTeam ? defaultTeam.name : '山岸ロジスターズ'
+                });
+                setIsLoading(false);
+                return;
+            }
+
+            setErrorMsg('ACCESS DENIED - IDまたはパスワードが違います');
         } catch (err) {
             setErrorMsg('サーバーとの通信に失敗しました');
         } finally {

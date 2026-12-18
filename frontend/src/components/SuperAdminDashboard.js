@@ -3,11 +3,26 @@ import Swal from 'sweetalert2';
 
 const API_BASE = `${process.env.NEXT_PUBLIC_API_URL || 'https://logistars-backend.onrender.com/api'}`;
 
+// ★ システム予約ID（新規チーム発行・運用管理者追加で使用を禁止するID）
+const RESERVED_USERNAMES = new Set([
+    'admin',
+    'superadmin',
+    'super_admin',
+    'root',
+    'master',
+    'operator',
+    'test',
+    'demo'
+]);
+
 export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout }) {
     const [teams, setTeams] = useState([]);
     const [allUsers, setAllUsers] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('teams');
+
+    // ★ 選択中のチーム（null の場合は全チーム合計を表示）
+    const [selectedTeamId, setSelectedTeamId] = useState(null);
 
     // 検索・フィルター・表示切替
     const [searchQuery, setSearchQuery] = useState('');
@@ -78,6 +93,11 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
         return Math.floor(diffMs / (1000 * 60 * 60 * 24));
     };
 
+    const selectedTeam = useMemo(() => {
+        if (selectedTeamId === null) return null;
+        return teams.find(t => String(t.id) === String(selectedTeamId)) || null;
+    }, [teams, selectedTeamId]);
+
     const filteredAndSortedTeams = useMemo(() => {
         return teams
             .filter(team => {
@@ -108,20 +128,44 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
             });
     }, [teams, allUsers, searchQuery, statusFilter, sortBy]);
 
+    // ★ 予約語・重複IDのチェック関数
+    const validateUsername = (rawUsername) => {
+        const trimmed = String(rawUsername || '').trim();
+        const lower = trimmed.toLowerCase();
+        if (!trimmed) {
+            return 'ユーザーIDを入力してください。';
+        }
+        if (RESERVED_USERNAMES.has(lower)) {
+            return `「${trimmed}」はシステム予約IDのため使用できません。チーム名を含めたID（例: shizuoka_admin）を指定してください。`;
+        }
+        const exists = allUsers.some(u => String(u.username || '').trim().toLowerCase() === lower);
+        if (exists) {
+            return `ID「${trimmed}」はすでに他チームまたは別アカウントで使用されています。別のIDを指定してください。`;
+        }
+        return null;
+    };
+
     const handleCreateTeam = async (e) => {
         e.preventDefault();
         if (!newTeamForm.teamName || !newTeamForm.adminUsername || !newTeamForm.adminPassword) {
             Swal.fire('入力エラー', 'チーム名・初期管理者ID・パスワードは必須です', 'warning');
             return;
         }
+
+        const usernameError = validateUsername(newTeamForm.adminUsername);
+        if (usernameError) {
+            Swal.fire('IDエラー', usernameError, 'warning');
+            return;
+        }
+
         setIsSubmitting(true);
         try {
             const res = await fetch(`${API_BASE}/teams/register/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    teamName: newTeamForm.teamName,
-                    adminUsername: newTeamForm.adminUsername,
+                    teamName: newTeamForm.teamName.trim(),
+                    adminUsername: newTeamForm.adminUsername.trim(),
                     adminPassword: newTeamForm.adminPassword,
                     adminEmail: newTeamForm.adminEmail,
                     seasonStartMonth: parseInt(newTeamForm.seasonStartMonth, 10),
@@ -189,6 +233,9 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                 try {
                     const res = await fetch(`${API_BASE}/teams/${team.id}/`, { method: 'DELETE' });
                     if (res.ok) {
+                        if (String(selectedTeamId) === String(team.id)) {
+                            setSelectedTeamId(null);
+                        }
                         await fetchAllData();
                         Swal.fire('削除完了', 'チームと関連データを削除しました。', 'success');
                     }
@@ -205,13 +252,18 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
             Swal.fire('エラー', 'ユーザーIDとパスワードは必須です', 'warning');
             return;
         }
+        const usernameError = validateUsername(newAdminForm.username);
+        if (usernameError) {
+            Swal.fire('IDエラー', usernameError, 'warning');
+            return;
+        }
         try {
             const res = await fetch(`${API_BASE}/users/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     teamId: null,
-                    username: newAdminForm.username,
+                    username: newAdminForm.username.trim(),
                     password: newAdminForm.password,
                     email: newAdminForm.email,
                     role: 'super_admin',
@@ -250,6 +302,8 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
     const superAdmins = allUsers.filter(u => u.role === 'super_admin');
     const activeTeamsCount = teams.filter(t => t.is_active !== false).length;
     const inactiveTeamsCount = teams.length - activeTeamsCount;
+    const zeroPlayerTeamsCount = teams.filter(t => (t.playerCount || 0) === 0).length;
+    const zeroGameTeamsCount = teams.filter(t => (t.gameCount || 0) === 0).length;
     const totalPlayers = teams.reduce((sum, t) => sum + (t.playerCount || 0), 0);
     const totalGames = teams.reduce((sum, t) => sum + (t.gameCount || 0), 0);
     const totalUsers = teams.reduce((sum, t) => sum + (t.userCount || 0), 0);
@@ -303,27 +357,102 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
             </header>
 
             <main className="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
-                {/* 全体サマリーカード */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                    <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                        <span className="text-[11px] font-bold text-slate-500">導入チーム数</span>
-                        <p className="text-2xl md:text-3xl font-black text-[#0b1c3a] mt-1">{teams.length} <span className="text-xs font-normal text-slate-400">チーム</span></p>
-                        <p className="text-[10px] font-bold text-slate-400 mt-1">稼働: <span className="text-emerald-600">{activeTeamsCount}</span> / 停止: <span className="text-red-500">{inactiveTeamsCount}</span></p>
-                    </div>
-                    <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                        <span className="text-[11px] font-bold text-slate-500">総登録選手数</span>
-                        <p className="text-2xl md:text-3xl font-black text-blue-600 mt-1">{totalPlayers} <span className="text-xs font-normal text-slate-400">名</span></p>
-                        <p className="text-[10px] font-bold text-slate-400 mt-1">1チーム平均: {teams.length > 0 ? (totalPlayers / teams.length).toFixed(1) : 0}名</p>
-                    </div>
-                    <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                        <span className="text-[11px] font-bold text-slate-500">総試合記録数</span>
-                        <p className="text-2xl md:text-3xl font-black text-emerald-600 mt-1">{totalGames} <span className="text-xs font-normal text-slate-400">試合</span></p>
-                        <p className="text-[10px] font-bold text-slate-400 mt-1">1チーム平均: {teams.length > 0 ? (totalGames / teams.length).toFixed(1) : 0}試合</p>
-                    </div>
-                    <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                        <span className="text-[11px] font-bold text-slate-500">発行済みアカウント総数</span>
-                        <p className="text-2xl md:text-3xl font-black text-slate-800 mt-1">{totalUsers} <span className="text-xs font-normal text-slate-400">ID</span></p>
-                        <p className="text-[10px] font-bold text-slate-400 mt-1">1チーム平均: {teams.length > 0 ? (totalUsers / teams.length).toFixed(1) : 0}件</p>
+                {/* ★ サマリーカード（チーム未選択=全体合計 / チームクリック時=そのチーム専用に自動切り替え） */}
+                <div className="space-y-3">
+                    {selectedTeam && (
+                        <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+                            <div className="flex items-center gap-2 text-xs font-bold text-[#0b1c3a]">
+                                <span className="bg-blue-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                                    #{selectedTeam.id} 選択中
+                                </span>
+                                <span className="font-black text-sm">{selectedTeam.name}</span>
+                                <span className="text-slate-500">の利用状況を表示しています</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => onEnterTeam(selectedTeam)}
+                                    className="px-3 py-1 bg-[#0b1c3a] hover:bg-blue-900 text-white rounded-lg text-[11px] font-black transition-colors"
+                                >
+                                    🔍 画面を開く
+                                </button>
+                                <button
+                                    onClick={() => setSelectedTeamId(null)}
+                                    className="px-3 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold transition-colors"
+                                >
+                                    ← 全体表示に戻す
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+                        {selectedTeam ? (
+                            <>
+                                <div className="bg-white rounded-2xl p-4 border-2 border-blue-400 shadow-xs">
+                                    <span className="text-[11px] font-bold text-blue-600">ステータス</span>
+                                    <p className={`text-xl md:text-2xl font-black mt-1 ${selectedTeam.is_active !== false ? 'text-emerald-600' : 'text-red-500'}`}>
+                                        {selectedTeam.is_active !== false ? '● 稼働中' : '■ 停止中'}
+                                    </p>
+                                    <p className="text-[10px] font-bold text-slate-500 mt-1">
+                                        最終更新: {formatDateTime(selectedTeam.lastUpdatedAt)}
+                                    </p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border-2 border-blue-400 shadow-xs">
+                                    <span className="text-[11px] font-bold text-blue-600">登録選手数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-blue-600 mt-1">
+                                        {selectedTeam.playerCount || 0} <span className="text-xs font-normal text-slate-400">名</span>
+                                    </p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                        全体の {totalPlayers > 0 ? Math.round(((selectedTeam.playerCount || 0) / totalPlayers) * 100) : 0}%
+                                    </p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border-2 border-blue-400 shadow-xs">
+                                    <span className="text-[11px] font-bold text-blue-600">試合記録数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-emerald-600 mt-1">
+                                        {selectedTeam.gameCount || 0} <span className="text-xs font-normal text-slate-400">試合</span>
+                                    </p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                        全体の {totalGames > 0 ? Math.round(((selectedTeam.gameCount || 0) / totalGames) * 100) : 0}%
+                                    </p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border-2 border-blue-400 shadow-xs">
+                                    <span className="text-[11px] font-bold text-blue-600">発行済みアカウント</span>
+                                    <p className="text-2xl md:text-3xl font-black text-slate-800 mt-1">
+                                        {selectedTeam.userCount || 0} <span className="text-xs font-normal text-slate-400">ID</span>
+                                    </p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                        年度: {selectedTeam.season_start_month}/{selectedTeam.season_start_day}〜{selectedTeam.season_end_month}/{selectedTeam.season_end_day}
+                                    </p>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                                    <span className="text-[11px] font-bold text-slate-500">導入チーム数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-[#0b1c3a] mt-1">{teams.length} <span className="text-xs font-normal text-slate-400">チーム</span></p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">稼働: <span className="text-emerald-600">{activeTeamsCount}</span> / 停止: <span className="text-red-500">{inactiveTeamsCount}</span></p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                                    <span className="text-[11px] font-bold text-slate-500">総登録選手数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-blue-600 mt-1">{totalPlayers} <span className="text-xs font-normal text-slate-400">名</span></p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                        1チーム平均: {teams.length > 0 ? (totalPlayers / teams.length).toFixed(1) : 0}名 / 未登録: <span className={zeroPlayerTeamsCount > 0 ? 'text-amber-600' : ''}>{zeroPlayerTeamsCount}</span>
+                                    </p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                                    <span className="text-[11px] font-bold text-slate-500">総試合記録数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-emerald-600 mt-1">{totalGames} <span className="text-xs font-normal text-slate-400">試合</span></p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                        1チーム平均: {teams.length > 0 ? (totalGames / teams.length).toFixed(1) : 0}試合 / 未登録: <span className={zeroGameTeamsCount > 0 ? 'text-amber-600' : ''}>{zeroGameTeamsCount}</span>
+                                    </p>
+                                </div>
+                                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                                    <span className="text-[11px] font-bold text-slate-500">発行済みアカウント総数</span>
+                                    <p className="text-2xl md:text-3xl font-black text-slate-800 mt-1">{totalUsers} <span className="text-xs font-normal text-slate-400">ID</span></p>
+                                    <p className="text-[10px] font-bold text-slate-400 mt-1">1チーム平均: {teams.length > 0 ? (totalUsers / teams.length).toFixed(1) : 0}件</p>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
 
@@ -332,7 +461,7 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                         <div className="bg-[#0b1c3a] px-5 py-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3">
                             <div>
                                 <h2 className="text-base md:text-lg font-black text-white">導入チーム管理・利用状況一覧</h2>
-                                <p className="text-[11px] text-blue-200 mt-0.5">チームごとの最終更新日時・データ登録数を確認し、運用サポートや利用停止が行えます</p>
+                                <p className="text-[11px] text-blue-200 mt-0.5">チームをクリックすると上部のカードに個別状況が表示されます</p>
                             </div>
                             <button
                                 onClick={() => setIsCreateTeamOpen(true)}
@@ -394,7 +523,6 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                         ) : filteredAndSortedTeams.length === 0 ? (
                             <div className="p-12 text-center text-sm font-bold text-slate-500">条件に一致するチームがありません。</div>
                         ) : viewStyle === 'table' ? (
-                            /* 一覧テーブルビュー（チームが増えても一目で比較可能） */
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs whitespace-nowrap">
                                     <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 text-[11px]">
@@ -414,11 +542,16 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                                         {filteredAndSortedTeams.map(team => {
                                             const teamAdmins = allUsers.filter(u => String(u.teamId) === String(team.id) && u.role === 'admin');
                                             const isActive = team.is_active !== false;
+                                            const isSelected = String(selectedTeamId) === String(team.id);
                                             const daysSince = getDaysSinceUpdate(team.lastUpdatedAt);
                                             const isStale = daysSince !== null && daysSince >= 30;
 
                                             return (
-                                                <tr key={team.id} className={`hover:bg-slate-50 transition-colors ${!isActive ? 'bg-red-50/30 opacity-75' : ''}`}>
+                                                <tr
+                                                    key={team.id}
+                                                    onClick={() => setSelectedTeamId(prev => String(prev) === String(team.id) ? null : team.id)}
+                                                    className={`cursor-pointer transition-colors ${isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'} ${!isActive ? 'bg-red-50/30 opacity-75' : ''}`}
+                                                >
                                                     <td className="py-3.5 px-4 font-bold text-slate-400">#{team.id}</td>
                                                     <td className="py-3.5 px-4">
                                                         <div className="flex items-center gap-2.5">
@@ -449,7 +582,7 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                                                     <td className="py-3.5 px-4 text-slate-600 font-bold max-w-[160px] truncate">
                                                         {teamAdmins.length > 0 ? teamAdmins.map(a => a.username).join(', ') : '-'}
                                                     </td>
-                                                    <td className="py-3.5 px-4 text-center">
+                                                    <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                                                         <div className="flex items-center justify-center gap-1.5">
                                                             <button
                                                                 onClick={() => onEnterTeam(team)}
@@ -478,16 +611,20 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                                 </table>
                             </div>
                         ) : (
-                            /* カードビュー */
                             <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50/60">
                                 {filteredAndSortedTeams.map(team => {
                                     const teamAdmins = allUsers.filter(u => String(u.teamId) === String(team.id) && u.role === 'admin');
                                     const isActive = team.is_active !== false;
+                                    const isSelected = String(selectedTeamId) === String(team.id);
                                     const daysSince = getDaysSinceUpdate(team.lastUpdatedAt);
                                     const isStale = daysSince !== null && daysSince >= 30;
 
                                     return (
-                                        <div key={team.id} className={`bg-white rounded-2xl border p-4 shadow-xs flex flex-col justify-between transition-all ${isActive ? 'border-slate-200' : 'border-red-200 bg-red-50/20 opacity-80'}`}>
+                                        <div
+                                            key={team.id}
+                                            onClick={() => setSelectedTeamId(prev => String(prev) === String(team.id) ? null : team.id)}
+                                            className={`cursor-pointer bg-white rounded-2xl border-2 p-4 shadow-xs flex flex-col justify-between transition-all ${isSelected ? 'border-blue-500 ring-2 ring-blue-100' : isActive ? 'border-slate-200 hover:border-blue-300' : 'border-red-200 bg-red-50/20 opacity-80'}`}
+                                        >
                                             <div>
                                                 <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
                                                     <div className="flex items-center gap-3 min-w-0">
@@ -540,7 +677,7 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                                                 </div>
                                             </div>
 
-                                            <div className="pt-3 border-t border-slate-100 space-y-2">
+                                            <div className="pt-3 border-t border-slate-100 space-y-2" onClick={(e) => e.stopPropagation()}>
                                                 <button
                                                     onClick={() => onEnterTeam(team)}
                                                     className="w-full py-2.5 bg-[#0b1c3a] hover:bg-blue-900 text-white rounded-xl text-xs font-black transition-all shadow-xs flex items-center justify-center gap-1.5"
@@ -641,6 +778,7 @@ export default function SuperAdminDashboard({ userName, onEnterTeam, onLogout })
                                         className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-blue-500"
                                         required
                                     />
+                                    <p className="text-[10px] text-slate-400 mt-1">※ admin や test などの予約語は不可</p>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-bold text-slate-600 mb-1">初期(仮)パスワード <span className="text-red-500">*</span></label>
